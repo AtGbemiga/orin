@@ -14,7 +14,7 @@ class LibraryScreen extends StatefulWidget {
 }
 
 class _LibraryScreenState extends State<LibraryScreen> {
-  String _selectedGenre = 'All';
+  String _selectedGenre = 'Gbogbo';
 
   @override
   Widget build(BuildContext context) {
@@ -166,38 +166,50 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Widget _buildBatchActions(MusicProvider provider) {
-    int undownloadedCount = provider.allMusic
-        .where((m) => !m.isDownloaded)
-        .length;
-
-    if (undownloadedCount == 0) return const SizedBox.shrink();
+    final undownloadedCount =
+        provider.allMusic.where((m) => !m.isDownloaded).length;
+    final downloadedCount =
+        provider.allMusic.where((m) => m.isDownloaded).length;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Row(
         children: [
-          Expanded(
-            child: ElevatedButton.icon(
-              onPressed: provider.isDownloading
-                  ? null
-                  : () {
-                      List<Music> undownloaded = provider.allMusic
-                          .where((m) => !m.isDownloaded)
-                          .toList();
-                      provider.batchDownload(undownloaded);
-                    },
-              icon: const Icon(Icons.download),
-              label: Text('Download All ($undownloadedCount)'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.orange[700],
+          if (undownloadedCount > 0)
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: provider.isDownloading
+                    ? null
+                    : () {
+                        final undownloaded = provider.allMusic
+                            .where((m) => !m.isDownloaded)
+                            .toList();
+                        provider.batchDownload(undownloaded);
+                      },
+                icon: const Icon(Icons.download),
+                label: Text('Ṣe igbasilẹ Gbogbo ($undownloadedCount)'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.orange[700],
+                ),
+              ),
+            )
+          else
+            const Expanded(
+              child: Text(
+                'All tracks downloaded',
+                style: TextStyle(color: Colors.grey),
               ),
             ),
-          ),
           const SizedBox(width: 8),
           IconButton(
-            onPressed: () => _showClearDownloadsDialog(context, provider),
+            onPressed: downloadedCount == 0
+                ? null
+                : () => _showClearDownloadsDialog(context, provider),
             icon: const Icon(Icons.delete_sweep),
-            tooltip: 'Clear all downloads',
+            tooltip: downloadedCount == 0
+                ? 'Ko si nkankan lati ko'
+                : 'Ko gbogbo awọn igbasilẹ kuro ($downloadedCount)',
+            color: Colors.red[700],
           ),
         ],
       ),
@@ -237,19 +249,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Clear All Downloads'),
         content: const Text(
-          'This will remove all downloaded music files. Continue?',
+          'Eyi yoo yọ gbogbo awọn faili orin ti o gba lati ayelujara kuro. Tẹsiwaju?',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+            child: const Text('Fagilee'),
           ),
           TextButton(
             onPressed: () {
               provider.clearDownloads();
               Navigator.pop(context);
             },
-            child: const Text('Clear All'),
+            child: const Text('Ko Gbogbo'),
           ),
         ],
       ),

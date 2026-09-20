@@ -1,5 +1,6 @@
 // lib/providers/music_provider.dart
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
@@ -7,6 +8,8 @@ import 'package:just_audio/just_audio.dart';
 import '../models/music_model.dart';
 import '../services/csv_service.dart';
 import '../services/yt_service.dart';
+
+enum RepeatMode { off, all, one }
 
 class MusicProvider extends ChangeNotifier {
   final CsvService _csvService = CsvService();
@@ -19,18 +22,29 @@ class MusicProvider extends ChangeNotifier {
   bool _isDownloading = false;
   bool _isPlaying = false;
   String _searchQuery = '';
-  String _currentFilter = 'All';
+  String _currentFilter = 'Gbogbo';
   String _downloadStatus = '';
   double _downloadProgress = 0.0;
   String? _downloadingKey;
+
+  // ── Repeat / Shuffle / Volume ──────────────────────────────────────
+  RepeatMode _repeatMode = RepeatMode.off;
+  bool _shuffleOn = false;
+  double _volume = 1.0; // The "remembered" volume (never 0).
+  double _lastNonZeroVolume = 1.0;
+  bool _isMuted = false;
+
+  /// When shuffle is on, this is the order we walk instead of _queue.
+  /// Rebuilt whenever the queue changes meaningfully.
+  List<Music> _shuffledQueue = [];
+  final Random _rng = Random();
 
   StreamSubscription<ProcessingState>? _stateSub;
 
   MusicProvider() {
     _stateSub = _youtubeService.processingStateStream.listen((state) {
       if (state == ProcessingState.completed) {
-        // Auto-advance to next track in the current queue.
-        playNext(auto: true);
+        _onTrackCompleted();
       }
     });
   }
@@ -50,12 +64,14 @@ class MusicProvider extends ChangeNotifier {
   String get downloadStatus => _downloadStatus;
   double get downloadProgress => _downloadProgress;
 
-  // Playback streams exposed from the service.
+  RepeatMode get repeatMode => _repeatMode;
+  bool get shuffleOn => _shuffleOn;
+  bool get isMuted => _isMuted;
+  double get volume => _isMuted ? 0.0 : _volume;
+
   Stream<Duration> get positionStream => _youtubeService.positionStream;
   Stream<Duration?> get durationStream => _youtubeService.durationStream;
 
-  // Legacy single-value getters. Kept for any code that still reads them,
-  // but the player screen uses the streams instead.
   Duration get currentPosition => _youtubeService.currentPosition;
   Duration? get totalDuration => _youtubeService.totalDuration;
 
@@ -72,13 +88,17 @@ class MusicProvider extends ChangeNotifier {
   bool isMusicDownloading(Music music) =>
       _isDownloading && _downloadingKey == _musicKey(music);
 
-  /// What plays next. Right now: whatever the user is currently browsing.
+  /// The visible queue (what the user is browsing).
   List<Music> get _queue => _filteredMusicList;
+
+  /// The queue we actually walk for next/previous. Depends on shuffle.
+  List<Music> get _playQueue =>
+      _shuffleOn && _shuffledQueue.isNotEmpty ? _shuffledQueue : _queue;
 
   int get _currentQueueIndex {
     final cur = _currentMusic;
     if (cur == null) return -1;
-    return _queue.indexWhere(
+    return _playQueue.indexWhere(
       (m) => m.title == cur.title && m.artist == cur.artist,
     );
   }
@@ -131,12 +151,19 @@ class MusicProvider extends ChangeNotifier {
           music.genre.toLowerCase().contains(_searchQuery.toLowerCase());
 
       final matchesGenre =
-          _currentFilter == 'All' || music.genre == _currentFilter;
+          _currentFilter == 'Gbogbo' || music.genre == _currentFilter;
 
       return matchesSearch && matchesGenre;
     }).toList();
 
     _filteredMusicList.sort((a, b) => a.title.compareTo(b.title));
+
+    // If shuffle is on, the shuffled order is now stale. Rebuild it,
+    // keeping the currently-playing track at position 0 so "next"
+    // still makes sense.
+    if (_shuffleOn) {
+      _rebuildShuffledQueue();
+    }
   }
 
   List<String> get genres {
@@ -144,7 +171,88 @@ class MusicProvider extends ChangeNotifier {
     for (final music in _musicList) {
       if (music.genre.isNotEmpty) genreSet.add(music.genre);
     }
-    return ['All', ...genreSet.toList()..sort()];
+    return ['Gbogbo', ...genreSet.toList()..sort()];
+  }
+
+  // ──────────────────────────────────────────────────────────────────
+  // REPEAT / SHUFFLE
+  // ──────────────────────────────────────────────────────────────────
+
+  void cycleRepeatMode() {
+    switch (_repeatMode) {
+      case RepeatMode.off:
+        _repeatMode = RepeatMode.all;
+        break;
+      case RepeatMode.all:
+        _repeatMode = RepeatMode.one;
+        break;
+      case RepeatMode.one:
+        _repeatMode = RepeatMode.off;
+        break;
+    }
+    notifyListeners();
+  }
+
+  void toggleShuffle() {
+    _shuffleOn = !_shuffleOn;
+    if (_shuffleOn) {
+      _rebuildShuffledQueue();
+    } else {
+      _shuffledQueue = [];
+    }
+    notifyListeners();
+  }
+
+  /// Rebuilds the shuffled walk order. Keeps the currently-playing
+  /// track at index 0 so that pressing "next" continues from here
+  /// rather than jumping somewhere random.
+  void _rebuildShuffledQueue() {
+    final current = _currentMusic;
+    final base = List<Music>.from(_filteredMusicList);
+
+    Music? head;
+    if (current != null) {
+      final idx = base.indexWhere(
+        (m) => m.title == current.title && m.artist == current.artist,
+      );
+      if (idx != -1) head = base.removeAt(idx);
+    }
+
+    base.shuffle(_rng);
+
+    _shuffledQueue = [
+      if (head != null) head,
+      ...base,
+    ];
+  }
+
+  // ──────────────────────────────────────────────────────────────────
+  // VOLUME / MUTE
+  // ──────────────────────────────────────────────────────────────────
+
+  Future<void> setVolume(double v) async {
+    _volume = v.clamp(0.0, 1.0);
+    if (_volume > 0) {
+      _lastNonZeroVolume = _volume;
+      _isMuted = false;
+    } else {
+      _isMuted = true;
+    }
+    await _youtubeService.setVolume(_volume);
+    notifyListeners();
+  }
+
+  Future<void> toggleMute() async {
+    if (_isMuted) {
+      _isMuted = false;
+      _volume = _lastNonZeroVolume;
+    } else {
+      if (_volume > 0) _lastNonZeroVolume = _volume;
+      _isMuted = true;
+      _volume = 0.0;
+    }
+    await _youtubeService.setVolume(_isMuted ? 0.0 : _volume);
+    notifyListeners();
   }
 
   // ──────────────────────────────────────────────────────────────────
@@ -176,7 +284,7 @@ class MusicProvider extends ChangeNotifier {
         _musicList[index] = downloaded;
         await saveMusic();
         _applyFilters();
-        _downloadStatus = 'Downloaded: ${music.title}';
+        _downloadStatus = 'Ṣe igbasilẹ: ${music.title}';
         _downloadProgress = 1.0;
       }
     } catch (e) {
@@ -192,11 +300,6 @@ class MusicProvider extends ChangeNotifier {
   // ──────────────────────────────────────────────────────────────────
   // DOWNLOAD — BATCH
   // ──────────────────────────────────────────────────────────────────
-  //
-  // Note: this does NOT delegate to _youtubeService.batchDownload.
-  // It loops here so that each iteration can set `_downloadingKey`
-  // and per-item progress, which is what makes the spinner appear on
-  // the tile that's currently being worked on.
 
   Future<void> batchDownload(List<Music> musicList) async {
     _isDownloading = true;
@@ -258,7 +361,7 @@ class MusicProvider extends ChangeNotifier {
   Future<void> downloadAllUndownloaded() async {
     final undownloaded = _musicList.where((m) => !m.isDownloaded).toList();
     if (undownloaded.isEmpty) {
-      _downloadStatus = 'All music already downloaded!';
+      _downloadStatus = 'Gbogbo orin ti gba lati ayelujara tẹlẹ!';
       notifyListeners();
       return;
     }
@@ -271,8 +374,6 @@ class MusicProvider extends ChangeNotifier {
 
   Future<void> playMusic(Music music) async {
     try {
-      // Auto-download if needed. (unchanged, but note we notify before
-      // we start, so the tile can show its spinner immediately.)
       if (!music.isDownloaded) {
         _downloadStatus = 'Downloading ${music.title}...';
         notifyListeners();
@@ -288,17 +389,24 @@ class MusicProvider extends ChangeNotifier {
         }
       }
 
-      // ⬇️ Set current track + playing state BEFORE the await, so the UI
-      //    reflects the change immediately.
+      // Optimistic state so the UI updates on the first tap.
       _currentMusic = music;
       _isPlaying = true;
-      _downloadStatus = 'Now playing: ${music.title}';
+      _downloadStatus = 'Bayi ti ndun: ${music.title}';
+
+      // If shuffle is on and we just jumped to a track that isn't in
+      // the shuffled queue, rebuild it so this track becomes the head.
+      if (_shuffleOn &&
+          !_shuffledQueue.any(
+            (m) => m.title == music.title && m.artist == music.artist,
+          )) {
+        _rebuildShuffledQueue();
+      }
+
       notifyListeners();
 
-      // Then actually start playback.
       await _youtubeService.playMusic(music);
 
-      // Bump play count (this can stay after the await).
       final index = _indexOfMusic(music);
       if (index != -1) {
         _musicList[index] = _musicList[index].copyWith(
@@ -309,15 +417,13 @@ class MusicProvider extends ChangeNotifier {
         _applyFilters();
       }
     } catch (e) {
+      _isPlaying = false;
       _downloadStatus = 'Error playing: ${e.toString()}';
       print('Error playing music: $e');
       notifyListeners();
     }
   }
 
-  /// Called from the player's play/pause button when `isPlaying == false`.
-  /// Resumes the currently loaded track if there is one; otherwise starts
-  /// the first track in the current queue.
   Future<void> resumeOrPlay() async {
     if (_currentMusic != null) {
       _isPlaying = true;
@@ -331,17 +437,36 @@ class MusicProvider extends ChangeNotifier {
       }
       return;
     }
-    if (_queue.isNotEmpty) {
-      await playMusic(_queue.first);
+    if (_playQueue.isNotEmpty) {
+      await playMusic(_playQueue.first);
     }
   }
 
   Future<void> playNext({bool auto = false}) async {
+    final queue = _playQueue;
     final idx = _currentQueueIndex;
-    if (idx == -1) return;
 
-    if (idx + 1 >= _queue.length) {
-      // End of queue.
+    // Nothing playing: start the queue from the top.
+    if (idx == -1) {
+      if (queue.isNotEmpty) await playMusic(queue.first);
+      return;
+    }
+
+    // Repeat one: replay the current track (only for auto-advance;
+    // an explicit "next" tap should always move forward).
+    if (auto && _repeatMode == RepeatMode.one) {
+      await playMusic(queue[idx]);
+      return;
+    }
+
+    final isLast = idx + 1 >= queue.length;
+
+    if (isLast) {
+      if (_repeatMode == RepeatMode.all) {
+        await playMusic(queue.first);
+        return;
+      }
+      // off or one-without-auto: end of queue.
       if (auto) {
         _isPlaying = false;
         _downloadStatus = 'End of queue';
@@ -350,30 +475,40 @@ class MusicProvider extends ChangeNotifier {
       return;
     }
 
-    await playMusic(_queue[idx + 1]);
+    await playMusic(queue[idx + 1]);
   }
 
   Future<void> playPrevious() async {
+    final queue = _playQueue;
     final idx = _currentQueueIndex;
-    if (idx <= 0) return;
-    await playMusic(_queue[idx - 1]);
+    if (idx == -1) {
+      if (queue.isNotEmpty) await playMusic(queue.first);
+      return;
+    }
+
+    if (idx == 0) {
+      // Wrap to the end only if repeat-all is on.
+      if (_repeatMode == RepeatMode.all && queue.isNotEmpty) {
+        await playMusic(queue.last);
+      }
+      return;
+    }
+
+    await playMusic(queue[idx - 1]);
   }
 
-  /// Starts the current queue from the top.
   Future<void> playAll() async {
-    if (_queue.isEmpty) return;
-    await playMusic(_queue.first);
+    final queue = _playQueue;
+    if (queue.isEmpty) return;
+    await playMusic(queue.first);
   }
 
   Future<void> pauseMusic() async {
-    // Optimistic: show the pause icon immediately.
     _isPlaying = false;
     notifyListeners();
-
     try {
       await _youtubeService.pauseMusic();
     } catch (e) {
-      // Revert if the player failed.
       _isPlaying = true;
       notifyListeners();
       rethrow;
@@ -391,8 +526,10 @@ class MusicProvider extends ChangeNotifier {
     await _youtubeService.seekMusic(position);
   }
 
-  Future<void> setVolume(double volume) async {
-    await _youtubeService.setVolume(volume);
+  /// Called when just_audio reports the current track finished.
+  void _onTrackCompleted() {
+    // auto-advance
+    playNext(auto: true);
   }
 
   // ──────────────────────────────────────────────────────────────────

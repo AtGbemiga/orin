@@ -30,12 +30,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  'No music playing',
+                  'Ko si orin ti ndun',
                   style: TextStyle(fontSize: 18, color: Colors.grey[400]),
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Select a song from your library',
+                  'Yan orin kan lati ile-ikawe rẹ',
                   style: TextStyle(fontSize: 14, color: Colors.grey[500]),
                 ),
               ],
@@ -105,6 +105,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   IconButton(
+                    icon: Icon(
+                      Icons.shuffle,
+                      color: provider.shuffleOn
+                          ? Colors.green[400]
+                          : Colors.grey[400],
+                    ),
+                    onPressed: provider.toggleShuffle,
+                    tooltip: 'Shuffle',
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
                     icon: const Icon(Icons.skip_previous, size: 32),
                     onPressed: () => provider.playPrevious(),
                   ),
@@ -134,9 +145,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     icon: const Icon(Icons.skip_next, size: 32),
                     onPressed: () => provider.playNext(),
                   ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    icon: Icon(
+                      provider.repeatMode == RepeatMode.one
+                          ? Icons.repeat_one
+                          : Icons.repeat,
+                      color: provider.repeatMode == RepeatMode.off
+                          ? Colors.grey[400]
+                          : Colors.green[400],
+                    ),
+                    onPressed: provider.cycleRepeatMode,
+                    tooltip: 'Repeat',
+                  ),
                 ],
               ),
-
               const SizedBox(height: 16),
 
               // Progress bar — stream-driven
@@ -194,24 +217,30 @@ class _PlayerScreenState extends State<PlayerScreen> {
               // Volume control
               Row(
                 children: [
-                  Icon(Icons.volume_down, color: Colors.grey[400]),
+                  IconButton(
+                    icon: Icon(
+                      provider.isMuted
+                          ? Icons.volume_off
+                          : (provider.volume < 0.5
+                              ? Icons.volume_down
+                              : Icons.volume_up),
+                      color: provider.isMuted
+                          ? Colors.orange[300]
+                          : Colors.grey[400],
+                    ),
+                    onPressed: provider.toggleMute,
+                    tooltip: provider.isMuted ? 'Unmute' : 'Mute',
+                  ),
                   Expanded(
                     child: Slider(
-                      value: _volume,
-                      onChanged: (value) {
-                        setState(() {
-                          _volume = value;
-                        });
-                        provider.setVolume(value);
-                      },
+                      value: provider.volume,
+                      onChanged: (value) => provider.setVolume(value),
                       min: 0,
                       max: 1,
                     ),
                   ),
-                  Icon(Icons.volume_up, color: Colors.grey[400]),
                 ],
               ),
-
               // Download info
               if (!music.isDownloaded)
                 Padding(

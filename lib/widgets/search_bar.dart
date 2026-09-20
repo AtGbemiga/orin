@@ -34,7 +34,7 @@ class _SearchBarWidgetState extends State<SearchBarWidget> {
       child: TextField(
         controller: _controller,
         decoration: InputDecoration(
-          hintText: 'Search music, artist, or album...',
+          hintText: 'Wa orin, olorin, tabi awo-orin...',
           prefixIcon: const Icon(Icons.search),
           suffixIcon: _controller.text.isNotEmpty
               ? IconButton(

@@ -26,7 +26,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Music Player'),
+        title: const Text('Ẹrọ orin'),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -47,11 +47,11 @@ class _HomeScreenState extends State<HomeScreen> {
         items: const [
           BottomNavigationBarItem(
             icon: Icon(Icons.library_music),
-            label: 'Library',
+            label: 'Ile ikawe',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.play_circle),
-            label: 'Player',
+            label: 'Ẹrọ orin',
           ),
         ],
       ),

@@ -7,42 +7,83 @@ import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import '../models/music_model.dart';
 
 class YoutubeService {
-  /// ── CONFIG ────────────────────────────────────────────────────────
-  /// The LAN address of the Linux box running the Flask server.
-  /// Must match what you put in network_security_config.xml.
-  static const String _serverBase = 'http://192.168.8.137:5000';
-  // ──────────────────────────────────────────────────────────────────
+  static const String _serverBase = 'http://192.168.8.200:5000';
 
   final AudioPlayer _player = AudioPlayer();
+  final YoutubeExplode _yt = YoutubeExplode();
 
   Duration _position = Duration.zero;
   Duration? _duration;
+  double _volume = 1.0;
 
   Duration get currentPosition => _position;
   Duration? get totalDuration => _duration;
+  double get volume => _volume;
+
   Stream<Duration> get positionStream => _player.positionStream;
   Stream<Duration?> get durationStream => _player.durationStream;
   Stream<PlayerState> get playerStateStream => _player.playerStateStream;
   Stream<ProcessingState> get processingStateStream =>
       _player.processingStateStream;
-  Future<void> resume() => _player.play();
-  //
 
   YoutubeService() {
-    _player.positionStream.listen((pos) {
-      _position = pos;
-    });
-    _player.durationStream.listen((d) {
-      _duration = d;
-    });
+    _player.positionStream.listen((pos) => _position = pos);
+    _player.durationStream.listen((d) => _duration = d);
   }
 
   // ──────────────────────────────────────────────────────────────────
-  // DOWNLOAD (server-side convert + pull bytes to device)
+  // FILENAME — one place, used by both download and load
+  // ──────────────────────────────────────────────────────────────────
+  //
+  // The filename is derived ONLY from title + artist. It does not
+  // depend on yt-dlp's returned title, so it stays stable across
+  // downloads, re-launches, and re-downloads.
+
+  static String fileNameFor(Music music) {
+    final raw = '${music.title}__${music.artist}';
+    final cleaned =
+        raw.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_').trim();
+    final base = cleaned.isEmpty
+        ? 'audio_${DateTime.now().millisecondsSinceEpoch}'
+        : cleaned;
+    return '$base.mp3';
+  }
+
+  // ──────────────────────────────────────────────────────────────────
+  // URL RESOLUTION
+  // ──────────────────────────────────────────────────────────────────
+
+  Future<String> _resolveYoutubeUrl(Music music) async {
+    if (music.youtubeUrl.isNotEmpty) {
+      print('Using provided URL: ${music.youtubeUrl}');
+      return music.youtubeUrl;
+    }
+
+    final query = music.getEffectiveSearchQuery();
+    print('Searching YouTube for: $query');
+
+    try {
+      final results = await _yt.search.search(query);
+      if (results.isEmpty) {
+        throw Exception('No YouTube results for "$query"');
+      }
+      final first = results.first;
+      final url = 'https://www.youtube.com/watch?v=${first.id.value}';
+      print('Found video: ${first.title} (${first.id.value})');
+      return url;
+    } catch (e) {
+      print('YouTube search failed for "$query": $e');
+      rethrow;
+    }
+  }
+
+  // ──────────────────────────────────────────────────────────────────
+  // DOWNLOAD
   // ──────────────────────────────────────────────────────────────────
 
   Future<Music> downloadMusic(
@@ -50,12 +91,14 @@ class YoutubeService {
     void Function(String status)? onStatus,
     void Function(double progress)? onProgress,
   }) async {
-    final source = _buildSourceUrl(music);
+    onStatus?.call('Ipinnu yt URL…');
+    onProgress?.call(0.02);
 
-    onStatus?.call('Sending to server…');
+    final source = await _resolveYoutubeUrl(music);
+
+    onStatus?.call('Fifiranṣẹ si olupin…');
     onProgress?.call(0.05);
 
-    // 1) Ask the server to convert.
     http.Response convertResp;
     try {
       convertResp = await http
@@ -77,6 +120,7 @@ class YoutubeService {
     }
 
     if (convertResp.statusCode != 200) {
+      print('Server error body: ${convertResp.body}');
       throw Exception(
         'Server error ${convertResp.statusCode}: ${convertResp.body}',
       );
@@ -88,19 +132,17 @@ class YoutubeService {
     }
 
     final jobId = convertJson['job_id'] as String;
-    final serverName = (convertJson['title'] as String?) ?? 'audio.mp3';
 
-    onStatus?.call('Downloading to device…');
+    onStatus?.call('Gbigba lati ayelujara si ẹrọ…');
     onProgress?.call(0.40);
 
-    // 2) Fetch the MP3 bytes.
     final bytes = await _downloadBytes(
       Uri.parse('$_serverBase/download/$jobId'),
       onProgress: (frac) => onProgress?.call(0.40 + frac * 0.55),
     );
 
-    // 3) Write to the app's private documents dir.
-    final file = await _writeLocalFile(serverName, bytes);
+    // Write using OUR deterministic filename, not the server's.
+    final file = await _writeLocalFile(fileNameFor(music), bytes);
 
     onStatus?.call('Done: ${p.basename(file.path)}');
     onProgress?.call(1.0);
@@ -108,29 +150,8 @@ class YoutubeService {
     return music.copyWith(
       isDownloaded: true,
       filePath: file.path,
+      youtubeUrl: source,
     );
-  }
-
-  Future<List<Music>> batchDownload(
-    List<Music> list,
-    void Function(int current, int total, String status) onProgress,
-  ) async {
-    final results = <Music>[];
-    for (var i = 0; i < list.length; i++) {
-      final m = list[i];
-      onProgress(i, list.length, 'Downloading ${m.title}…');
-      try {
-        final done = await downloadMusic(
-          m,
-          onStatus: (s) => onProgress(i, list.length, s),
-        );
-        results.add(done);
-      } catch (e) {
-        onProgress(i, list.length, 'Failed: ${m.title} — $e');
-      }
-    }
-    onProgress(list.length, list.length, 'Batch complete');
-    return results;
   }
 
   // ──────────────────────────────────────────────────────────────────
@@ -150,9 +171,14 @@ class YoutubeService {
   }
 
   Future<void> pauseMusic() => _player.pause();
+  Future<void> resume() => _player.play();
   Future<void> stopMusic() => _player.stop();
   Future<void> seekMusic(Duration position) => _player.seek(position);
-  Future<void> setVolume(double v) => _player.setVolume(v);
+
+  Future<void> setVolume(double v) async {
+    _volume = v;
+    await _player.setVolume(v);
+  }
 
   Future<void> clearDownloads() async {
     await _player.stop();
@@ -165,19 +191,12 @@ class YoutubeService {
 
   void dispose() {
     _player.dispose();
+    _yt.close();
   }
 
   // ──────────────────────────────────────────────────────────────────
   // INTERNALS
   // ──────────────────────────────────────────────────────────────────
-
-  /// Prefer the explicit YouTube URL from the CSV. Otherwise build a
-  /// YouTube search URL from the smart query on the Music model.
-  String _buildSourceUrl(Music music) {
-    if (music.youtubeUrl.isNotEmpty) return music.youtubeUrl;
-    final q = Uri.encodeComponent(music.getEffectiveSearchQuery());
-    return 'https://www.youtube.com/results?search_query=$q';
-  }
 
   Future<List<int>> _downloadBytes(
     Uri uri, {
@@ -186,7 +205,7 @@ class YoutubeService {
     final request = http.Request('GET', uri);
     final streamed = await request.send();
     if (streamed.statusCode != 200) {
-      throw Exception('Download failed: HTTP ${streamed.statusCode}');
+      throw Exception('Gbigbasilẹ kuna: HTTP ${streamed.statusCode}');
     }
 
     final total = streamed.contentLength ?? 0;
@@ -208,16 +227,8 @@ class YoutubeService {
     if (!await musicDir.exists()) {
       await musicDir.create(recursive: true);
     }
-    final safeName = _sanitize(name);
-    final file = File(p.join(musicDir.path, safeName));
+    final file = File(p.join(musicDir.path, name));
     await file.writeAsBytes(bytes, flush: true);
     return file;
-  }
-
-  String _sanitize(String raw) {
-    var n = raw.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
-    if (n.isEmpty) n = 'audio-${DateTime.now().millisecondsSinceEpoch}';
-    if (!n.toLowerCase().endsWith('.mp3')) n = '$n.mp3';
-    return n;
   }
 }

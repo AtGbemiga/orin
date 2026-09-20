@@ -1,11 +1,18 @@
+// lib/services/csv_service.dart
+import 'dart:convert';
 import 'dart:io';
-import 'package:csv/csv.dart';
+
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+
 import '../models/music_model.dart';
+import 'yt_service.dart';
 
 class CsvService {
-  static const String fileName = 'music_library.csv';
-  static const String backupFileName = 'music_library_backup.csv';
+  static const String _assetJsonPath = 'assets/music_library.json';
+  static const String fileName = 'music_library.json';
+  static const String backupFileName = 'music_library_backup.json';
 
   Future<String> get _localPath async {
     final directory = await getApplicationDocumentsDirectory();
@@ -14,190 +21,116 @@ class CsvService {
 
   Future<File> get _localFile async {
     final path = await _localPath;
-    return File('$path/$fileName');
+    return File(p.join(path, fileName));
   }
+
+  Future<Directory> get _musicDir async {
+    final path = await _localPath;
+    return Directory(p.join(path, 'music'));
+  }
+
+  // ──────────────────────────────────────────────────────────────────
+  // LOAD
+  // ──────────────────────────────────────────────────────────────────
 
   Future<List<Music>> loadMusicFromCsv() async {
     try {
-      final file = await _localFile;
+      final raw = await rootBundle.loadString(_assetJsonPath);
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final tracks = (decoded['tracks'] as List).cast<Map<String, dynamic>>();
 
-      // Check if file exists, if not create from assets
-      if (!await file.exists()) {
-        await _createDefaultCsv();
-      }
+      final musicDir = await _musicDir;
+      final musicDirExists = await musicDir.exists();
 
-      final String contents = await file.readAsString();
-      List<List<dynamic>> csvTable = const CsvToListConverter().convert(
-        contents,
-      );
+      final musicList = <Music>[];
 
-      if (csvTable.isEmpty) return [];
+      for (final t in tracks) {
+        final title = (t['title'] ?? '').toString();
+        final artist = (t['artist'] ?? 'Unknown Artist').toString();
 
-      // Get headers from first row
-      List<String> headers = csvTable.first.map((e) => e.toString()).toList();
+        final music = Music(
+          title: title,
+          artist: artist,
+          album: (t['album'] ?? 'Unknown Album').toString(),
+          genre: (t['genre'] ?? '').toString(),
+          year: (t['year'] is int)
+              ? t['year'] as int
+              : int.tryParse((t['year'] ?? '0').toString()) ?? 0,
+          duration: (t['duration'] ?? '0:00').toString(),
+          youtubeUrl: (t['youtube_url'] ?? '').toString(),
+          searchQuery: (t['search_query'] ?? '').toString(),
+          filePath: '',
+          isDownloaded: false,
+          playCount: 0,
+        );
 
-      // Map headers to indices
-      Map<String, int> headerIndex = {};
-      for (int i = 0; i < headers.length; i++) {
-        headerIndex[headers[i]] = i;
-      }
-
-      // Parse rows (skip header)
-      List<Music> musicList = [];
-      for (int i = 1; i < csvTable.length; i++) {
-        var row = csvTable[i];
-        if (row.length < headers.length) continue;
-
-        try {
-          Music music = Music(
-            title: row[headerIndex['title'] ?? 0]?.toString() ?? '',
-            artist:
-                row[headerIndex['artist'] ?? 1]?.toString() ?? 'Unknown Artist',
-            album:
-                row[headerIndex['album'] ?? 2]?.toString() ?? 'Unknown Album',
-            genre: row[headerIndex['genre'] ?? 3]?.toString() ?? 'Other',
-            year:
-                int.tryParse(
-                  row[headerIndex['year'] ?? 4]?.toString() ?? '0',
-                ) ??
-                0,
-            duration: row[headerIndex['duration'] ?? 5]?.toString() ?? '0:00',
-            youtubeUrl: row[headerIndex['youtube_url'] ?? 6]?.toString() ?? '',
-            filePath: row[headerIndex['file_path'] ?? 7]?.toString() ?? '',
-            isDownloaded:
-                row[headerIndex['is_downloaded'] ?? 8]?.toString() == 'true',
-            playCount:
-                int.tryParse(
-                  row[headerIndex['play_count'] ?? 9]?.toString() ?? '0',
-                ) ??
-                0,
-          );
-          musicList.add(music);
-        } catch (e) {
-          print('Error parsing row $i: $e');
+        // Exact filename check, no heuristics.
+        if (musicDirExists) {
+          final expected =
+              p.join(musicDir.path, YoutubeService.fileNameFor(music));
+          if (await File(expected).exists()) {
+            musicList.add(
+              music.copyWith(isDownloaded: true, filePath: expected),
+            );
+            continue;
+          }
         }
+
+        musicList.add(music);
       }
 
+      final downloadedCount = musicList.where((m) => m.isDownloaded).length;
+      print('Parsed ${musicList.length} tracks '
+          '($downloadedCount already on disk)');
       return musicList;
     } catch (e) {
-      print('Error loading CSV: $e');
+      print('Error loading library from assets: $e');
       return [];
     }
   }
 
+  // ──────────────────────────────────────────────────────────────────
+  // SAVE
+  // ──────────────────────────────────────────────────────────────────
+
   Future<void> saveMusicToCsv(List<Music> musicList) async {
     try {
       final file = await _localFile;
-
-      // Create CSV data
-      List<List<dynamic>> csvData = [
-        [
-          'title',
-          'artist',
-          'album',
-          'genre',
-          'year',
-          'duration',
-          'youtube_url',
-          'file_path',
-          'is_downloaded',
-          'play_count',
-          'last_played',
-        ],
-      ];
-
-      for (var music in musicList) {
-        csvData.add([
-          music.title,
-          music.artist,
-          music.album,
-          music.genre,
-          music.year.toString(),
-          music.duration,
-          music.youtubeUrl,
-          music.filePath,
-          music.isDownloaded ? 'true' : 'false',
-          music.playCount.toString(),
-          music.lastPlayed.toIso8601String(),
-        ]);
-      }
-
-      String csv = const ListToCsvConverter().convert(csvData);
-      await file.writeAsString(csv);
-
-      // Create backup
-      await _createBackup(csv);
+      final payload = {
+        'tracks': musicList
+            .map((m) => {
+                  'title': m.title,
+                  'artist': m.artist,
+                  'album': m.album,
+                  'genre': m.genre,
+                  'year': m.year,
+                  'duration': m.duration,
+                  'youtube_url': m.youtubeUrl,
+                  'search_query': m.searchQuery,
+                  'file_path': m.filePath,
+                  'is_downloaded': m.isDownloaded,
+                  'play_count': m.playCount,
+                  'last_played': m.lastPlayed.toIso8601String(),
+                })
+            .toList(),
+      };
+      final json = const JsonEncoder.withIndent('  ').convert(payload);
+      await file.writeAsString(json, flush: true);
+      await _createBackup(json);
     } catch (e) {
-      print('Error saving CSV: $e');
+      print('Error saving library state: $e');
     }
   }
 
-  Future<void> _createDefaultCsv() async {
-    List<Music> defaultMusic = [
-      Music(
-        title: 'Bohemian Rhapsody',
-        artist: 'Queen',
-        album: 'A Night at the Opera',
-        genre: 'Rock',
-        year: 1975,
-        duration: '5:55',
-        youtubeUrl: 'https://www.youtube.com/watch?v=fJ9rUzIMcZQ',
-      ),
-      Music(
-        title: 'Shape of You',
-        artist: 'Ed Sheeran',
-        album: '÷ (Divide)',
-        genre: 'Pop',
-        year: 2017,
-        duration: '3:53',
-        youtubeUrl: 'https://www.youtube.com/watch?v=JGwWNGJdvx8',
-      ),
-      Music(
-        title: 'Bohemian Rhapsody',
-        artist: 'Queen',
-        album: 'A Night at the Opera',
-        genre: 'Rock',
-        year: 1975,
-        duration: '5:55',
-        youtubeUrl: 'https://www.youtube.com/watch?v=fJ9rUzIMcZQ',
-      ),
-      Music(
-        title: 'Blinding Lights',
-        artist: 'The Weeknd',
-        album: 'After Hours',
-        genre: 'Pop',
-        year: 2020,
-        duration: '3:20',
-        youtubeUrl: 'https://www.youtube.com/watch?v=4NRXx6U8ABQ',
-      ),
-      Music(
-        title: 'Old Town Road',
-        artist: 'Lil Nas X',
-        album: '7',
-        genre: 'Country Hip-Hop',
-        year: 2019,
-        duration: '2:37',
-        youtubeUrl: 'https://www.youtube.com/watch?v=w2Ov5jzm3j8',
-      ),
-      Music(
-        title: 'Bad Guy',
-        artist: 'Billie Eilish',
-        album: 'When We All Fall Asleep, Where Do We Go?',
-        genre: 'Pop',
-        year: 2019,
-        duration: '3:14',
-        youtubeUrl: 'https://www.youtube.com/watch?v=DyDfgMOUjCI',
-      ),
-    ];
+  // ──────────────────────────────────────────────────────────────────
+  // BACKUP / RESTORE / EXPORT
+  // ──────────────────────────────────────────────────────────────────
 
-    await saveMusicToCsv(defaultMusic);
-  }
-
-  Future<void> _createBackup(String csvData) async {
+  Future<void> _createBackup(String data) async {
     try {
       final path = await _localPath;
-      final backupFile = File('$path/$backupFileName');
-      await backupFile.writeAsString(csvData);
+      final backupFile = File(p.join(path, backupFileName));
+      await backupFile.writeAsString(data, flush: true);
     } catch (e) {
       print('Error creating backup: $e');
     }
@@ -206,12 +139,11 @@ class CsvService {
   Future<void> restoreFromBackup() async {
     try {
       final path = await _localPath;
-      final backupFile = File('$path/$backupFileName');
-
+      final backupFile = File(p.join(path, backupFileName));
       if (await backupFile.exists()) {
-        final backupData = await backupFile.readAsString();
+        final data = await backupFile.readAsString();
         final file = await _localFile;
-        await file.writeAsString(backupData);
+        await file.writeAsString(data, flush: true);
       }
     } catch (e) {
       print('Error restoring from backup: $e');
@@ -221,10 +153,9 @@ class CsvService {
   Future<void> exportCsvToExternal() async {
     try {
       final file = await _localFile;
-      // Implementation for exporting to external storage
-      // This would use file_picker or share package
+      print('Library state is at: ${file.path}');
     } catch (e) {
-      print('Error exporting CSV: $e');
+      print('Error exporting: $e');
     }
   }
 
@@ -234,10 +165,10 @@ class CsvService {
       if (await externalFile.exists()) {
         final data = await externalFile.readAsString();
         final file = await _localFile;
-        await file.writeAsString(data);
+        await file.writeAsString(data, flush: true);
       }
     } catch (e) {
-      print('Error importing CSV: $e');
+      print('Error importing: $e');
     }
   }
 }

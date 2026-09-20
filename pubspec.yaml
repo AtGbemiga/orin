@@ -9,35 +9,43 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  
+
   # Core dependencies
   csv: ^5.0.0
   path_provider: ^2.0.15
   permission_handler: ^11.3.1
-  
+
   # YouTube Music downloading
   youtube_explode_dart: ^3.1.0
   just_audio: ^0.9.34
   audio_session: ^0.1.10
-  
+
   # UI components
   cupertino_icons: ^1.0.6
   flutter_animate: ^4.1.1
   provider: ^6.0.5
-  
+
   # File handling
   file_picker: ^8.1.7
   flutter_downloader: ^1.11.8
   ffmpeg_kit_flutter_new_audio: ^2.5.2
+  shared_preferences: ^2.5.5
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^2.0.0
+  flutter_launcher_icons: ^0.13.1
 
 flutter:
   uses-material-design: true
-  
   assets:
-    - assets/music_library.csv
+    - assets/music_library.json
     - assets/images/
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "logo_1024.png"
+  adaptive_icon_background: "#1B1B4B"
+  adaptive_icon_foreground: "logo_1024.png"

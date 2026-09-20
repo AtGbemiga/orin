@@ -81,9 +81,7 @@ class MusicTile extends StatelessWidget {
             IconButton(
               icon: Icon(
                 music.isDownloaded ? Icons.play_arrow : Icons.download,
-                color: music.isDownloaded
-                    ? Theme.of(context).primaryColor
-                    : Colors.orange[300],
+                color: Colors.orange[300],
               ),
               onPressed: music.isDownloaded ? onTap : onDownload,
               tooltip: music.isDownloaded ? 'Play' : 'Download audio',

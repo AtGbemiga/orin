@@ -17,3 +17,7 @@ pubspec.lock
 # Generated
 *.g.dart
 *.freezed.dart
+ic_launcher*
+Icon-App*
+colors.xml
+devtools_options.yaml
