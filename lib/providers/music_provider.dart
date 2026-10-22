@@ -33,6 +33,7 @@ class MusicProvider extends ChangeNotifier {
   double _volume = 1.0; // The "remembered" volume (never 0).
   double _lastNonZeroVolume = 1.0;
   bool _isMuted = false;
+  bool _playDownloadedOnly = false;
 
   /// When shuffle is on, this is the order we walk instead of _queue.
   /// Rebuilt whenever the queue changes meaningfully.
@@ -372,7 +373,8 @@ class MusicProvider extends ChangeNotifier {
   // PLAYBACK
   // ──────────────────────────────────────────────────────────────────
 
-  Future<void> playMusic(Music music) async {
+  Future<void> playMusic(Music music, {bool manual = false}) async {
+    if (manual) _playDownloadedOnly = false;
     try {
       if (!music.isDownloaded) {
         _downloadStatus = 'Downloading ${music.title}...';
@@ -421,7 +423,39 @@ class MusicProvider extends ChangeNotifier {
       _downloadStatus = 'Error playing: ${e.toString()}';
       print('Error playing music: $e');
       notifyListeners();
+      rethrow;
     }
+  }
+
+  /// Plays the current filtered queue, but only the downloaded tracks.
+  /// Tracks not on disk are skipped entirely — no downloads are triggered.
+  Future<void> playAllDownloaded() async {
+    _playDownloadedOnly = true;
+    notifyListeners();
+
+    final pool = _playQueue.where((m) => m.isDownloaded).toList();
+    if (pool.isEmpty) {
+      _downloadStatus = 'Ko si orin ti a ti gba lati ayelujara';
+      _playDownloadedOnly = false;
+      notifyListeners();
+      return;
+    }
+
+    // playMusic does not clear the flag because we pass manual: false.
+    for (final track in pool) {
+      try {
+        await playMusic(track);
+        return;
+      } catch (e) {
+        _downloadStatus = 'Skipped "${track.title}": $e';
+        notifyListeners();
+        await Future.delayed(const Duration(milliseconds: 400));
+      }
+    }
+
+    _playDownloadedOnly = false;
+    _isPlaying = false;
+    notifyListeners();
   }
 
   Future<void> resumeOrPlay() async {
@@ -443,58 +477,107 @@ class MusicProvider extends ChangeNotifier {
   }
 
   Future<void> playNext({bool auto = false}) async {
-    final queue = _playQueue;
-    final idx = _currentQueueIndex;
+    if (!auto) _playDownloadedOnly = false;
 
-    // Nothing playing: start the queue from the top.
-    if (idx == -1) {
-      if (queue.isNotEmpty) await playMusic(queue.first);
+    final pool = _playQueue
+        .where((m) => !_playDownloadedOnly || m.isDownloaded)
+        .toList();
+
+    if (pool.isEmpty) {
+      _isPlaying = false;
+      _downloadStatus = 'Ko si orin ninu akojọ';
+      notifyListeners();
       return;
     }
 
-    // Repeat one: replay the current track (only for auto-advance;
-    // an explicit "next" tap should always move forward).
-    if (auto && _repeatMode == RepeatMode.one) {
-      await playMusic(queue[idx]);
+    // Repeat one: replay current on auto-advance; explicit tap moves on.
+    if (auto && _repeatMode == RepeatMode.one && _currentMusic != null) {
+      await playMusic(_currentMusic!);
       return;
     }
 
-    final isLast = idx + 1 >= queue.length;
+    final currentKey = _currentMusic == null ? null : _musicKey(_currentMusic!);
 
-    if (isLast) {
-      if (_repeatMode == RepeatMode.all) {
-        await playMusic(queue.first);
+    // Build the list of candidates we still want to try this pass.
+    // Start from the position after the current track in the current pool.
+    final startIdx = currentKey == null
+        ? 0
+        : (pool.indexWhere((m) => _musicKey(m) == currentKey) + 1) %
+            pool.length;
+
+    final attempted = <String>{};
+    for (var step = 0; step < pool.length; step++) {
+      final candidate = pool[(startIdx + step) % pool.length];
+      final key = _musicKey(candidate);
+      if (attempted.contains(key)) continue;
+      attempted.add(key);
+
+      // Skip the currently-playing track unless repeat-all wraps us there
+      // legitimately at the end.
+      if (currentKey != null && key == currentKey && step == 0) {
+        continue;
+      }
+
+      try {
+        await playMusic(candidate);
         return;
-      }
-      // off or one-without-auto: end of queue.
-      if (auto) {
-        _isPlaying = false;
-        _downloadStatus = 'End of queue';
+      } catch (e) {
+        _downloadStatus = 'Skipped "${candidate.title}": $e';
+        print('playNext: skipping "${candidate.title}": $e');
         notifyListeners();
+        await Future.delayed(const Duration(milliseconds: 400));
       }
-      return;
+
+      // If we've wrapped once and repeat is off, stop.
+      if (_repeatMode == RepeatMode.off &&
+          currentKey != null &&
+          (startIdx + step) % pool.length == pool.length - 1) {
+        break;
+      }
     }
 
-    await playMusic(queue[idx + 1]);
+    _isPlaying = false;
+    _downloadStatus = 'Opin orin ti pari';
+    notifyListeners();
   }
 
   Future<void> playPrevious() async {
-    final queue = _playQueue;
-    final idx = _currentQueueIndex;
-    if (idx == -1) {
-      if (queue.isNotEmpty) await playMusic(queue.first);
+    _playDownloadedOnly = false;
+
+    final pool = _playQueue
+        .where((m) => !_playDownloadedOnly || m.isDownloaded)
+        .toList();
+
+    if (pool.isEmpty) {
+      _downloadStatus = 'Ko si orin ninu akojọ';
+      notifyListeners();
       return;
     }
 
-    if (idx == 0) {
-      // Wrap to the end only if repeat-all is on.
-      if (_repeatMode == RepeatMode.all && queue.isNotEmpty) {
-        await playMusic(queue.last);
+    final currentKey = _currentMusic == null ? null : _musicKey(_currentMusic!);
+
+    final startIdx = currentKey == null
+        ? pool.length - 1
+        : (pool.indexWhere((m) => _musicKey(m) == currentKey) -
+                1 +
+                pool.length) %
+            pool.length;
+
+    for (var step = 0; step < pool.length; step++) {
+      final candidate = pool[(startIdx - step + pool.length) % pool.length];
+      try {
+        await playMusic(candidate);
+        return;
+      } catch (e) {
+        _downloadStatus = 'Skipped "${candidate.title}": $e';
+        print('playPrevious: skipping "${candidate.title}": $e');
+        notifyListeners();
+        await Future.delayed(const Duration(milliseconds: 400));
       }
-      return;
     }
 
-    await playMusic(queue[idx - 1]);
+    _downloadStatus = 'Ko si orin ti o sise ni iwaju';
+    notifyListeners();
   }
 
   Future<void> playAll() async {

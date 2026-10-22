@@ -1,0 +1,206 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../models/yt_stream_track.dart';
+import '../providers/yt_stream_provider.dart';
+import '../widgets/stream_track_tile.dart';
+
+class StreamScreen extends StatefulWidget {
+  const StreamScreen({super.key});
+
+  @override
+  State<StreamScreen> createState() => _StreamScreenState();
+}
+
+class _StreamScreenState extends State<StreamScreen> {
+  final _queryController = TextEditingController();
+
+  @override
+  void dispose() {
+    _queryController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _runSearch(YtStreamProvider provider) async {
+    FocusScope.of(context).unfocus();
+    await provider.search(_queryController.text);
+  }
+
+  Future<void> _onTrackTap(
+      YtStreamProvider provider, YtStreamTrack track) async {
+    if (provider.nowPlaying?.videoId == track.videoId && provider.isPlaying) {
+      await provider.togglePlayPause();
+      return;
+    }
+    if (provider.nowPlaying?.videoId == track.videoId && !provider.isPlaying) {
+      await provider.togglePlayPause();
+      return;
+    }
+    try {
+      await provider.play(track);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(provider.error ?? 'Playback failed')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<YtStreamProvider>(
+      builder: (context, provider, _) {
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _queryController,
+                      decoration: InputDecoration(
+                        hintText: 'Wa orin lori YT…',
+                        prefixIcon: const Icon(Icons.search),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        isDense: true,
+                      ),
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (_) => _runSearch(provider),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    onPressed: provider.isSearching
+                        ? null
+                        : () => _runSearch(provider),
+                    icon: provider.isSearching
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.search),
+                  ),
+                ],
+              ),
+            ),
+            if (provider.error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  provider.error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            if (provider.nowPlaying != null) _NowPlayingBar(provider: provider),
+            Expanded(
+              child: provider.results.isEmpty && !provider.isSearching
+                  ? Center(
+                      child: Text(
+                        'Wa orin lati gbọ',
+                        style: TextStyle(color: Colors.grey[500]),
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: provider.results.length,
+                      itemBuilder: (context, index) {
+                        final track = provider.results[index];
+                        final active =
+                            provider.nowPlaying?.videoId == track.videoId;
+                        return StreamTrackTile(
+                          track: track,
+                          isActive: active,
+                          isPlaying: active && provider.isPlaying,
+                          onTap: () => _onTrackTap(provider, track),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _NowPlayingBar extends StatelessWidget {
+  final YtStreamProvider provider;
+
+  const _NowPlayingBar({required this.provider});
+
+  String _format(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final track = provider.nowPlaying!;
+    final total = provider.duration ?? Duration.zero;
+    final maxMs =
+        total.inMilliseconds > 0 ? total.inMilliseconds.toDouble() : 1.0;
+
+    return Material(
+      elevation: 4,
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              track.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            Text(
+              track.artist,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: Colors.grey[400], fontSize: 13),
+            ),
+            Slider(
+              value: provider.position.inMilliseconds
+                  .clamp(0, maxMs.toInt())
+                  .toDouble(),
+              max: maxMs,
+              onChanged: total.inMilliseconds > 0
+                  ? (v) => provider.seek(Duration(milliseconds: v.round()))
+                  : null,
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(_format(provider.position),
+                    style: const TextStyle(fontSize: 12)),
+                Row(
+                  children: [
+                    IconButton(
+                      icon: Icon(
+                        provider.isPlaying ? Icons.pause : Icons.play_arrow,
+                      ),
+                      onPressed: () => provider.togglePlayPause(),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.stop),
+                      onPressed: () => provider.stop(),
+                    ),
+                  ],
+                ),
+                Text(
+                  total.inMilliseconds > 0 ? _format(total) : '--:--',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

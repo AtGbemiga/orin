@@ -2,6 +2,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'providers/music_provider.dart';
+import 'providers/yt_stream_provider.dart';
 import 'screens/home_screen.dart';
 
 Future<void> main() async {
@@ -16,8 +17,11 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (context) => MusicProvider(),
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => MusicProvider()),
+        ChangeNotifierProvider(create: (_) => YtStreamProvider()),
+      ],
       child: MaterialApp(
         title: 'Music Player',
         theme: ThemeData(

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../providers/music_provider.dart';
 import '../screens/player_screen.dart';
 import '../screens/library_screen.dart';
+import '../screens/stream_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -36,7 +37,11 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: _selectedIndex == 0 ? const LibraryScreen() : const PlayerScreen(),
+      body: switch (_selectedIndex) {
+        0 => const LibraryScreen(),
+        1 => const PlayerScreen(),
+        _ => const StreamScreen(),
+      },
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _selectedIndex,
         onTap: (index) {
@@ -52,6 +57,10 @@ class _HomeScreenState extends State<HomeScreen> {
           BottomNavigationBarItem(
             icon: Icon(Icons.play_circle),
             label: 'Ẹrọ orin',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.cloud),
+            label: 'Gbigbe',
           ),
         ],
       ),
