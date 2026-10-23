@@ -60,7 +60,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.cloud),
-            label: 'Gbigbe',
+            label: 'Afẹ́fẹ́',
           ),
         ],
       ),

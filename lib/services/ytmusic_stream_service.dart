@@ -1,11 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 
 import '../config/stream_server_config.dart';
 import '../models/yt_stream_track.dart';
+import 'ytm_auth_storage.dart';
 
 class YtmusicStreamService {
   final AudioPlayer _player = AudioPlayer();
@@ -18,6 +20,28 @@ class YtmusicStreamService {
   Duration? get totalDuration => _player.duration;
   bool get isPlaying => _player.playing;
 
+  Future<Map<String, String>> _authHeaders() =>
+      YtmAuthStorage.requestAuthHeaders();
+
+  Future<http.Response> _get(Uri uri) async {
+    final headers = await _authHeaders();
+    try {
+      return await http.get(uri, headers: headers).timeout(
+            const Duration(seconds: 60),
+          );
+    } on TimeoutException {
+      throw Exception(
+        'Cannot reach server at ${StreamServerConfig.baseUrl}. '
+        'Is the Flask app running?',
+      );
+    } catch (e) {
+      throw Exception(
+        'Cannot reach server at ${StreamServerConfig.baseUrl}. '
+        'Is the Flask app running?',
+      );
+    }
+  }
+
   Future<List<YtStreamTrack>> search(String query, {int limit = 20}) async {
     final q = query.trim();
     if (q.isEmpty) return [];
@@ -26,15 +50,7 @@ class YtmusicStreamService {
       queryParameters: {'q': q, 'limit': limit.toString()},
     );
 
-    http.Response response;
-    try {
-      response = await http.get(uri).timeout(const Duration(seconds: 30));
-    } on SocketException {
-      throw Exception(
-        'Cannot reach server at ${StreamServerConfig.baseUrl}. '
-        'Is the Flask app running on the same network?',
-      );
-    }
+    final response = await _get(uri);
 
     if (response.statusCode != 200) {
       throw Exception('Search failed: HTTP ${response.statusCode}');
@@ -52,8 +68,53 @@ class YtmusicStreamService {
         .toList();
   }
 
+  Future<({String title, List<YtStreamTrack> tracks})> loadPlaylist(
+    String playlistIdOrUrl, {
+    int limit = 200,
+  }) async {
+    final id = playlistIdOrUrl.trim();
+    if (id.isEmpty) {
+      throw Exception('Playlist id or URL is required');
+    }
+
+    final uri =
+        Uri.parse('${StreamServerConfig.baseUrl}/ytmusic/playlist').replace(
+      queryParameters: {'id': id, 'limit': limit.toString()},
+    );
+
+    final response = await _get(uri);
+
+    if (response.statusCode != 200) {
+      throw Exception('Playlist failed: HTTP ${response.statusCode}');
+    }
+
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    if (body['ok'] != true) {
+      throw Exception(body['message'] ?? 'Playlist failed');
+    }
+
+    final title = body['title'] as String? ?? 'Playlist';
+    final list = body['results'] as List<dynamic>? ?? [];
+    final tracks = list
+        .whereType<Map<String, dynamic>>()
+        .map(YtStreamTrack.fromJson)
+        .toList();
+    return (title: title, tracks: tracks);
+  }
+
   Future<void> playTrack(YtStreamTrack track) async {
-    await _player.setUrl(track.playUrl);
+    final url = track.playUrl;
+    final headers = await _authHeaders();
+    if (headers.isEmpty && kIsWeb) {
+      // Same-origin: session cookie from POST /ytmusic/auth covers private streams.
+      await _player.setUrl(url);
+    } else if (headers.isEmpty) {
+      await _player.setUrl(url);
+    } else {
+      await _player.setAudioSource(
+        AudioSource.uri(Uri.parse(url), headers: headers),
+      );
+    }
     await _player.play();
   }
 

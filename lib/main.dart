@@ -1,14 +1,18 @@
 import 'package:audio_session/audio_session.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'providers/music_provider.dart';
 import 'providers/yt_stream_provider.dart';
 import 'screens/home_screen.dart';
+import 'screens/web_stream_home.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final session = await AudioSession.instance;
-  await session.configure(const AudioSessionConfiguration.music());
+  if (!kIsWeb) {
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration.music());
+  }
   runApp(const MyApp());
 }
 
@@ -17,6 +21,24 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = ThemeData(
+      primarySwatch: Colors.blue,
+      useMaterial3: true,
+      brightness: Brightness.dark,
+    );
+
+    if (kIsWeb) {
+      return ChangeNotifierProvider(
+        create: (_) => YtStreamProvider(),
+        child: MaterialApp(
+          title: 'Ẹrọ orin — Stream',
+          theme: theme,
+          home: const WebStreamHome(),
+          debugShowCheckedModeBanner: false,
+        ),
+      );
+    }
+
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => MusicProvider()),
@@ -24,11 +46,7 @@ class MyApp extends StatelessWidget {
       ],
       child: MaterialApp(
         title: 'Music Player',
-        theme: ThemeData(
-          primarySwatch: Colors.blue,
-          useMaterial3: true,
-          brightness: Brightness.dark,
-        ),
+        theme: theme,
         home: const HomeScreen(),
         debugShowCheckedModeBanner: false,
       ),

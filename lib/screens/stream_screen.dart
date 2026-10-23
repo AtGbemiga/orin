@@ -3,10 +3,13 @@ import 'package:provider/provider.dart';
 
 import '../models/yt_stream_track.dart';
 import '../providers/yt_stream_provider.dart';
+import '../utils/playlist_id.dart';
 import '../widgets/stream_track_tile.dart';
 
 class StreamScreen extends StatefulWidget {
-  const StreamScreen({super.key});
+  final bool showPlaylistLoader;
+
+  const StreamScreen({super.key, this.showPlaylistLoader = false});
 
   @override
   State<StreamScreen> createState() => _StreamScreenState();
@@ -14,16 +17,30 @@ class StreamScreen extends StatefulWidget {
 
 class _StreamScreenState extends State<StreamScreen> {
   final _queryController = TextEditingController();
+  final _playlistController = TextEditingController();
 
   @override
   void dispose() {
     _queryController.dispose();
+    _playlistController.dispose();
     super.dispose();
   }
 
   Future<void> _runSearch(YtStreamProvider provider) async {
     FocusScope.of(context).unfocus();
     await provider.search(_queryController.text);
+  }
+
+  Future<void> _runPlaylistLoad(YtStreamProvider provider) async {
+    FocusScope.of(context).unfocus();
+    final parsed = parsePlaylistId(_playlistController.text);
+    if (parsed == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Invalid playlist URL or id')),
+      );
+      return;
+    }
+    await provider.loadPlaylist(parsed);
   }
 
   Future<void> _onTrackTap(
@@ -87,6 +104,56 @@ class _StreamScreenState extends State<StreamScreen> {
                 ],
               ),
             ),
+            if (widget.showPlaylistLoader)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _playlistController,
+                        decoration: InputDecoration(
+                          hintText: 'Playlist URL or id (private OK with auth)',
+                          prefixIcon: const Icon(Icons.queue_music),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          isDense: true,
+                        ),
+                        textInputAction: TextInputAction.go,
+                        onSubmitted: (_) => _runPlaylistLoad(provider),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.filled(
+                      onPressed: provider.isLoadingPlaylist
+                          ? null
+                          : () => _runPlaylistLoad(provider),
+                      icon: provider.isLoadingPlaylist
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.downloading),
+                    ),
+                  ],
+                ),
+              ),
+            if (provider.playlistTitle != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    provider.playlistTitle!,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 15,
+                    ),
+                  ),
+                ),
+              ),
             if (provider.error != null)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),

@@ -8,16 +8,20 @@ class YtStreamProvider extends ChangeNotifier {
   final YtmusicStreamService _service = YtmusicStreamService();
 
   List<YtStreamTrack> _results = [];
+  String? _playlistTitle;
   YtStreamTrack? _nowPlaying;
   bool _isSearching = false;
+  bool _isLoadingPlaylist = false;
   bool _isPlaying = false;
   String? _error;
   Duration _position = Duration.zero;
   Duration? _duration;
 
   List<YtStreamTrack> get results => List.unmodifiable(_results);
+  String? get playlistTitle => _playlistTitle;
   YtStreamTrack? get nowPlaying => _nowPlaying;
   bool get isSearching => _isSearching;
+  bool get isLoadingPlaylist => _isLoadingPlaylist;
   bool get isPlaying => _isPlaying;
   String? get error => _error;
   Duration get position => _position;
@@ -45,6 +49,7 @@ class YtStreamProvider extends ChangeNotifier {
     final q = query.trim();
     if (q.isEmpty) {
       _results = [];
+      _playlistTitle = null;
       _error = null;
       notifyListeners();
       return;
@@ -56,12 +61,42 @@ class YtStreamProvider extends ChangeNotifier {
 
     try {
       _results = await _service.search(q);
+      _playlistTitle = null;
       _error = null;
     } catch (e) {
       _results = [];
       _error = e.toString();
     } finally {
       _isSearching = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadPlaylist(String playlistIdOrUrl) async {
+    final raw = playlistIdOrUrl.trim();
+    if (raw.isEmpty) {
+      _results = [];
+      _playlistTitle = null;
+      _error = null;
+      notifyListeners();
+      return;
+    }
+
+    _isLoadingPlaylist = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final loaded = await _service.loadPlaylist(raw);
+      _playlistTitle = loaded.title;
+      _results = loaded.tracks;
+      _error = null;
+    } catch (e) {
+      _results = [];
+      _playlistTitle = null;
+      _error = e.toString();
+    } finally {
+      _isLoadingPlaylist = false;
       notifyListeners();
     }
   }
