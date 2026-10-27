@@ -9,7 +9,7 @@ import '../models/music_model.dart';
 import '../services/csv_service.dart';
 import '../services/yt_service.dart';
 
-enum RepeatMode { off, all, one }
+enum PlayerRepeatMode { off, all, one }
 
 class MusicProvider extends ChangeNotifier {
   final CsvService _csvService = CsvService();
@@ -28,7 +28,7 @@ class MusicProvider extends ChangeNotifier {
   String? _downloadingKey;
 
   // ── Repeat / Shuffle / Volume ──────────────────────────────────────
-  RepeatMode _repeatMode = RepeatMode.off;
+  PlayerRepeatMode _repeatMode = PlayerRepeatMode.off;
   bool _shuffleOn = false;
   double _volume = 1.0; // The "remembered" volume (never 0).
   double _lastNonZeroVolume = 1.0;
@@ -65,7 +65,7 @@ class MusicProvider extends ChangeNotifier {
   String get downloadStatus => _downloadStatus;
   double get downloadProgress => _downloadProgress;
 
-  RepeatMode get repeatMode => _repeatMode;
+  PlayerRepeatMode get repeatMode => _repeatMode;
   bool get shuffleOn => _shuffleOn;
   bool get isMuted => _isMuted;
   double get volume => _isMuted ? 0.0 : _volume;
@@ -181,14 +181,14 @@ class MusicProvider extends ChangeNotifier {
 
   void cycleRepeatMode() {
     switch (_repeatMode) {
-      case RepeatMode.off:
-        _repeatMode = RepeatMode.all;
+      case PlayerRepeatMode.off:
+        _repeatMode = PlayerRepeatMode.all;
         break;
-      case RepeatMode.all:
-        _repeatMode = RepeatMode.one;
+      case PlayerRepeatMode.all:
+        _repeatMode = PlayerRepeatMode.one;
         break;
-      case RepeatMode.one:
-        _repeatMode = RepeatMode.off;
+      case PlayerRepeatMode.one:
+        _repeatMode = PlayerRepeatMode.off;
         break;
     }
     notifyListeners();
@@ -491,7 +491,7 @@ class MusicProvider extends ChangeNotifier {
     }
 
     // Repeat one: replay current on auto-advance; explicit tap moves on.
-    if (auto && _repeatMode == RepeatMode.one && _currentMusic != null) {
+    if (auto && _repeatMode == PlayerRepeatMode.one && _currentMusic != null) {
       await playMusic(_currentMusic!);
       return;
     }
@@ -529,7 +529,7 @@ class MusicProvider extends ChangeNotifier {
       }
 
       // If we've wrapped once and repeat is off, stop.
-      if (_repeatMode == RepeatMode.off &&
+      if (_repeatMode == PlayerRepeatMode.off &&
           currentKey != null &&
           (startIdx + step) % pool.length == pool.length - 1) {
         break;

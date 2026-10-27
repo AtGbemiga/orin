@@ -148,10 +148,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   const SizedBox(width: 8),
                   IconButton(
                     icon: Icon(
-                      provider.repeatMode == RepeatMode.one
+                      provider.repeatMode == PlayerRepeatMode.one
                           ? Icons.repeat_one
                           : Icons.repeat,
-                      color: provider.repeatMode == RepeatMode.off
+                      color: provider.repeatMode == PlayerRepeatMode.off
                           ? Colors.grey[400]
                           : Colors.green[400],
                     ),
