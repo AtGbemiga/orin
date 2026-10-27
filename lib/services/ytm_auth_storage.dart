@@ -104,9 +104,7 @@ class YtmAuthStorage {
     final base = StreamServerConfig.baseUrl;
     if (raw.isEmpty) {
       return 'Auth sync failed: HTTP ${response.statusCode} (empty response). '
-          'Is the Flask API running at $base? '
-          'For local web dev, run Flutter with '
-          '--dart-define=STREAM_SERVER=http://localhost:5000';
+          'Is the API reachable at $base?';
     }
     return 'Auth sync failed: HTTP ${response.statusCode}';
   }
@@ -118,7 +116,10 @@ class YtmAuthStorage {
       final response = await client
           .post(
             uri,
-            headers: {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              ...StreamServerConfig.extraRequestHeaders,
+            },
             body: jsonEncode(headers),
           )
           .timeout(const Duration(seconds: 30));
@@ -134,7 +135,12 @@ class YtmAuthStorage {
     final uri = Uri.parse('${StreamServerConfig.baseUrl}/ytmusic/auth');
     final client = _client();
     try {
-      await client.delete(uri).timeout(const Duration(seconds: 15));
+      await client
+          .delete(
+            uri,
+            headers: StreamServerConfig.extraRequestHeaders,
+          )
+          .timeout(const Duration(seconds: 15));
     } finally {
       client.close();
     }

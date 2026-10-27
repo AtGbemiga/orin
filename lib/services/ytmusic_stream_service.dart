@@ -8,6 +8,8 @@ import 'package:just_audio/just_audio.dart';
 import '../config/stream_server_config.dart';
 import '../models/yt_stream_track.dart';
 import 'ytm_auth_storage.dart';
+import 'ytm_http_client.dart'
+    if (dart.library.html) 'ytm_http_client_web.dart';
 
 class YtmusicStreamService {
   final AudioPlayer _player = AudioPlayer();
@@ -23,8 +25,33 @@ class YtmusicStreamService {
   Future<Map<String, String>> _authHeaders() =>
       YtmAuthStorage.requestAuthHeaders();
 
+  Map<String, String> _mergeHeaders(Map<String, String> auth) {
+    return {...StreamServerConfig.extraRequestHeaders, ...auth};
+  }
+
   Future<http.Response> _get(Uri uri) async {
-    final headers = await _authHeaders();
+    final headers = _mergeHeaders(await _authHeaders());
+    if (kIsWeb) {
+      final client = createYtmHttpClient();
+      try {
+        return await client.get(uri, headers: headers).timeout(
+              const Duration(seconds: 60),
+            );
+      } on TimeoutException {
+        throw Exception(
+          'Cannot reach server at ${StreamServerConfig.baseUrl}. '
+          'Is the Flask app running?',
+        );
+      } catch (e) {
+        throw Exception(
+          'Cannot reach server at ${StreamServerConfig.baseUrl}. '
+          'Is the Flask app running?',
+        );
+      } finally {
+        client.close();
+      }
+    }
+
     try {
       return await http.get(uri, headers: headers).timeout(
             const Duration(seconds: 60),
@@ -104,11 +131,15 @@ class YtmusicStreamService {
 
   Future<void> playTrack(YtStreamTrack track) async {
     final url = track.playUrl;
-    final headers = await _authHeaders();
-    if (headers.isEmpty && kIsWeb) {
+    final authHeaders = await _authHeaders();
+    final headers = _mergeHeaders(authHeaders);
+    final needsCustomHeaders = authHeaders.isNotEmpty ||
+        StreamServerConfig.extraRequestHeaders.isNotEmpty;
+
+    if (!needsCustomHeaders && kIsWeb) {
       // Same-origin: session cookie from POST /ytmusic/auth covers private streams.
       await _player.setUrl(url);
-    } else if (headers.isEmpty) {
+    } else if (!needsCustomHeaders) {
       await _player.setUrl(url);
     } else {
       await _player.setAudioSource(
