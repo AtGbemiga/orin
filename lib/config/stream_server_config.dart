@@ -21,7 +21,7 @@ class StreamServerConfig {
       }
       return page.origin;
     }
-    return 'http://192.168.8.95:5000';
+    return 'https://wealthy-reliably-hare.ngrok-free.app';
   }
 
   /// Flask on the same host at port 5000 when the UI is a local dev server.

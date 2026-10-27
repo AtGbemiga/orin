@@ -12,7 +12,8 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import '../models/music_model.dart';
 
 class YoutubeService {
-  static const String _serverBase = 'http://192.168.8.95:5000';
+  static const String _serverBase =
+      'https://wealthy-reliably-hare.ngrok-free.app';
 
   final AudioPlayer _player = AudioPlayer();
   final YoutubeExplode _yt = YoutubeExplode();

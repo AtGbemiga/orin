@@ -31,7 +31,7 @@ class MyApp extends StatelessWidget {
       return ChangeNotifierProvider(
         create: (_) => YtStreamProvider(),
         child: MaterialApp(
-          title: 'Ẹrọ orin — Stream',
+          title: 'Ẹrọ orin — Afẹfẹ',
           theme: theme,
           home: const WebStreamHome(),
           debugShowCheckedModeBanner: false,

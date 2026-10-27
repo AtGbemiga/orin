@@ -17,7 +17,9 @@ class StreamScreen extends StatefulWidget {
 
 class _StreamScreenState extends State<StreamScreen> {
   final _queryController = TextEditingController();
-  final _playlistController = TextEditingController();
+  final _playlistController = TextEditingController(
+    text: 'PLuOltQm7RKqIkeVx7p7uoLEpWcvkuCojs',
+  );
 
   @override
   void dispose() {
@@ -113,7 +115,8 @@ class _StreamScreenState extends State<StreamScreen> {
                       child: TextField(
                         controller: _playlistController,
                         decoration: InputDecoration(
-                          hintText: 'Playlist URL or id (private OK with auth)',
+                          hintText:
+                              'URL tàbí ID àkójọ orin (àdáni ìwọ̀fún ni ó dára pẹ̀lú ìjẹ́rìí)',
                           prefixIcon: const Icon(Icons.queue_music),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
@@ -135,7 +138,7 @@ class _StreamScreenState extends State<StreamScreen> {
                               height: 22,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(Icons.downloading),
+                          : const Icon(Icons.queue_music),
                     ),
                   ],
                 ),
