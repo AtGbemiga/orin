@@ -12,7 +12,6 @@ dependencies:
 
   # Core dependencies
   http: ^1.2.0
-  web: ^1.1.1
   csv: ^5.0.0
   path_provider: ^2.0.15
   permission_handler: ^11.3.1

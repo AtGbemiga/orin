@@ -7,15 +7,12 @@ import 'package:just_audio/just_audio.dart';
 
 import '../config/stream_server_config.dart';
 import '../models/yt_stream_track.dart';
-import 'audio_blob_url.dart'
-    if (dart.library.html) 'audio_blob_url_web.dart';
 import 'ytm_auth_storage.dart';
 import 'ytm_http_client.dart'
     if (dart.library.html) 'ytm_http_client_web.dart';
 
 class YtmusicStreamService {
   final AudioPlayer _player = AudioPlayer();
-  String? _activeBlobUrl;
 
   Stream<Duration> get positionStream => _player.positionStream;
   Stream<Duration?> get durationStream => _player.durationStream;
@@ -32,31 +29,20 @@ class YtmusicStreamService {
     return {...StreamServerConfig.extraRequestHeaders, ...auth};
   }
 
-  void _revokeBlobUrl() {
-    final url = _activeBlobUrl;
-    if (url == null) return;
-    _activeBlobUrl = null;
-    revokeAudioBlobUrl(url);
-  }
-
-  Future<http.Response> _get(
-    Uri uri, {
-    Duration timeout = const Duration(seconds: 60),
-  }) async {
+  Future<http.Response> _get(Uri uri) async {
     final headers = _mergeHeaders(await _authHeaders());
     if (kIsWeb) {
       final client = createYtmHttpClient();
       try {
-        return await client.get(uri, headers: headers).timeout(timeout);
+        return await client.get(uri, headers: headers).timeout(
+              const Duration(seconds: 60),
+            );
       } on TimeoutException {
         throw Exception(
           'Cannot reach server at ${StreamServerConfig.baseUrl}. '
           'Is the Flask app running?',
         );
       } catch (e) {
-        if (e is Exception && e.toString().contains('Cannot reach server')) {
-          rethrow;
-        }
         throw Exception(
           'Cannot reach server at ${StreamServerConfig.baseUrl}. '
           'Is the Flask app running?',
@@ -67,7 +53,9 @@ class YtmusicStreamService {
     }
 
     try {
-      return await http.get(uri, headers: headers).timeout(timeout);
+      return await http.get(uri, headers: headers).timeout(
+            const Duration(seconds: 60),
+          );
     } on TimeoutException {
       throw Exception(
         'Cannot reach server at ${StreamServerConfig.baseUrl}. '
@@ -148,39 +136,10 @@ class YtmusicStreamService {
     final needsCustomHeaders = authHeaders.isNotEmpty ||
         StreamServerConfig.extraRequestHeaders.isNotEmpty;
 
-    _revokeBlobUrl();
-
-    // just_audio on web cannot send request headers (HTML <audio>). Without
-    // ngrok-skip-browser-warning, ngrok returns HTML and Chrome ORB blocks it
-    // (net::ERR_BLOCKED_BY_ORB). Fetch with headers, then play a blob URL.
-    if (kIsWeb) {
-      final response = await _get(
-        Uri.parse(url),
-        timeout: const Duration(minutes: 3),
-      );
-      if (response.statusCode != 200) {
-        String detail = 'HTTP ${response.statusCode}';
-        try {
-          final body = jsonDecode(response.body) as Map<String, dynamic>;
-          final message = body['message']?.toString();
-          if (message != null && message.isNotEmpty) detail = message;
-        } catch (_) {}
-        throw Exception('Playback failed: $detail');
-      }
-      if (response.bodyBytes.isEmpty) {
-        throw Exception('Empty audio stream');
-      }
-      final rawType = response.headers['content-type']?.split(';').first.trim();
-      final mime = (rawType != null && rawType.startsWith('audio/'))
-          ? rawType
-          : 'audio/mp4';
-      _activeBlobUrl = createAudioBlobUrl(response.bodyBytes, mime);
-      await _player.setUrl(_activeBlobUrl!);
-      await _player.play();
-      return;
-    }
-
-    if (!needsCustomHeaders) {
+    if (!needsCustomHeaders && kIsWeb) {
+      // Same-origin: session cookie from POST /ytmusic/auth covers private streams.
+      await _player.setUrl(url);
+    } else if (!needsCustomHeaders) {
       await _player.setUrl(url);
     } else {
       await _player.setAudioSource(
@@ -192,19 +151,13 @@ class YtmusicStreamService {
 
   Future<void> pause() => _player.pause();
   Future<void> resume() => _player.play();
-
-  Future<void> stop() async {
-    await _player.stop();
-    _revokeBlobUrl();
-  }
-
+  Future<void> stop() => _player.stop();
   Future<void> seek(Duration position) => _player.seek(position);
 
   Future<void> setVolume(double volume) =>
       _player.setVolume(volume.clamp(0.0, 1.0));
 
   void dispose() {
-    _revokeBlobUrl();
     _player.dispose();
   }
 }
