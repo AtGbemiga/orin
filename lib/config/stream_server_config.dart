@@ -1,7 +1,7 @@
 /// Base URL for the Flask app (ytmusic search, playlists, stream proxy).
 class StreamServerConfig {
   static const _defaultBaseUrl =
-      'https://wealthy-reliably-hare.ngrok-free.app';
+      'https://penny-needs-seems-piece.trycloudflare.com';
 
   /// Override with `--dart-define=STREAM_SERVER=http://host:port`.
   static String get baseUrl {
