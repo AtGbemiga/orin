@@ -13,7 +13,7 @@ import '../models/music_model.dart';
 
 class YoutubeService {
   static const String _serverBase =
-      'https://penny-needs-seems-piece.trycloudflare.com';
+      'https://api.orin.name.ng';
 
   final AudioPlayer _player = AudioPlayer();
   final YoutubeExplode _yt = YoutubeExplode();
