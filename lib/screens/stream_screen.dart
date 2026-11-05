@@ -21,8 +21,12 @@ class _StreamScreenState extends State<StreamScreen> {
     text: 'PLuOltQm7RKqIkeVx7p7uoLEpWcvkuCojs',
   );
 
+  // Inside your State class:
+  final _listFocusNode = FocusNode();
+
   @override
   void dispose() {
+    _listFocusNode.dispose();
     _queryController.dispose();
     _playlistController.dispose();
     super.dispose();
@@ -167,27 +171,47 @@ class _StreamScreenState extends State<StreamScreen> {
               ),
             if (provider.nowPlaying != null) _NowPlayingBar(provider: provider),
             Expanded(
-              child: provider.results.isEmpty && !provider.isSearching
-                  ? Center(
-                      child: Text(
-                        'Wa orin lati gbọ',
-                        style: TextStyle(color: Colors.grey[500]),
-                      ),
-                    )
-                  : ListView.builder(
-                      itemCount: provider.results.length,
-                      itemBuilder: (context, index) {
-                        final track = provider.results[index];
-                        final active =
-                            provider.nowPlaying?.videoId == track.videoId;
-                        return StreamTrackTile(
-                          track: track,
-                          isActive: active,
-                          isPlaying: active && provider.isPlaying,
-                          onTap: () => _onTrackTap(provider, track),
-                        );
-                      },
-                    ),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _listFocusNode.requestFocus(),
+                child: Focus(
+                  focusNode: _listFocusNode,
+                  child: provider.results.isEmpty && !provider.isSearching
+                      ? Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: MediaQuery.sizeOf(context).width < 600
+                                ? 0.0
+                                : 32.0,
+                          ),
+                          child: Center(
+                            child: Text(
+                              'Wa orin lati gbọ',
+                              style: TextStyle(color: Colors.grey[500]),
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          primary: true,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: MediaQuery.sizeOf(context).width < 600
+                                ? 0.0
+                                : 32.0,
+                          ),
+                          itemCount: provider.results.length,
+                          itemBuilder: (context, index) {
+                            final track = provider.results[index];
+                            final active =
+                                provider.nowPlaying?.videoId == track.videoId;
+                            return StreamTrackTile(
+                              track: track,
+                              isActive: active,
+                              isPlaying: active && provider.isPlaying,
+                              onTap: () => _onTrackTap(provider, track),
+                            );
+                          },
+                        ),
+                ),
+              ),
             ),
           ],
         );
