@@ -37,7 +37,6 @@ class _StreamScreenState extends State<StreamScreen> {
   Future<void> _runSearch(YtStreamProvider provider) async {
     FocusScope.of(context).unfocus();
     await provider.search(_queryController.text);
-    if (mounted) _listFocusNode.requestFocus();
   }
 
   Future<void> _runPlaylistLoad(YtStreamProvider provider) async {
@@ -50,19 +49,16 @@ class _StreamScreenState extends State<StreamScreen> {
       return;
     }
     await provider.loadPlaylist(parsed);
-    if (mounted) _listFocusNode.requestFocus();
   }
 
   Future<void> _onTrackTap(
       YtStreamProvider provider, YtStreamTrack track) async {
     if (provider.nowPlaying?.videoId == track.videoId && provider.isPlaying) {
       await provider.togglePlayPause();
-      if (mounted) _listFocusNode.requestFocus();
       return;
     }
     if (provider.nowPlaying?.videoId == track.videoId && !provider.isPlaying) {
       await provider.togglePlayPause();
-      if (mounted) _listFocusNode.requestFocus();
       return;
     }
     try {
@@ -72,9 +68,6 @@ class _StreamScreenState extends State<StreamScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(provider.error ?? 'Playback failed')),
       );
-    } finally {
-      // Restore focus after playback so arrow-key scrolling keeps working.
-      if (mounted) _listFocusNode.requestFocus();
     }
   }
 
@@ -90,6 +83,15 @@ class _StreamScreenState extends State<StreamScreen> {
     );
   }
 
+  // Detect whether a text field currently owns focus, so we don't hijack
+  // arrow keys while the user is typing.
+  bool get _isTyping {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return false;
+    return ctx.widget is EditableText ||
+        ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Consumer<YtStreamProvider>(
@@ -97,160 +99,175 @@ class _StreamScreenState extends State<StreamScreen> {
         final horizontalPadding =
             MediaQuery.sizeOf(context).width < 600 ? 0.0 : 32.0;
 
-        return Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Row(
+        return Shortcuts(
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.arrowDown): _ScrollListIntent(1),
+            SingleActivator(LogicalKeyboardKey.arrowUp): _ScrollListIntent(-1),
+            SingleActivator(LogicalKeyboardKey.pageDown): _ScrollListIntent(5),
+            SingleActivator(LogicalKeyboardKey.pageUp): _ScrollListIntent(-5),
+          },
+          child: Actions(
+            actions: <Type, Action<Intent>>{
+              _ScrollListIntent: CallbackAction<_ScrollListIntent>(
+                onInvoke: (intent) {
+                  // If a text field is focused, let it handle the keys
+                  // (though arrows aren't used by text fields, this is
+                  // future-proofing; the shortcut would otherwise swallow
+                  // them).
+                  if (_isTyping) return null;
+                  _scrollBy(intent.pages * 80.0);
+                  return null;
+                },
+              ),
+            },
+            child: Focus(
+              // A focus scope that owns the shortcuts for the whole screen.
+              // It doesn't need to hold focus itself.
+              canRequestFocus: false,
+              skipTraversal: true,
+              child: Column(
                 children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _queryController,
-                      decoration: InputDecoration(
-                        hintText: 'Wa orin lori YT…',
-                        prefixIcon: const Icon(Icons.search),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _queryController,
+                            decoration: InputDecoration(
+                              hintText: 'Wa orin lori YT…',
+                              prefixIcon: const Icon(Icons.search),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              isDense: true,
+                            ),
+                            textInputAction: TextInputAction.search,
+                            onSubmitted: (_) => _runSearch(provider),
+                          ),
                         ),
-                        isDense: true,
-                      ),
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: (_) => _runSearch(provider),
+                        const SizedBox(width: 8),
+                        IconButton.filled(
+                          onPressed: provider.isSearching
+                              ? null
+                              : () => _runSearch(provider),
+                          icon: provider.isSearching
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.search),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    onPressed: provider.isSearching
-                        ? null
-                        : () => _runSearch(provider),
-                    icon: provider.isSearching
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.search),
+                  if (widget.showPlaylistLoader)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _playlistController,
+                              decoration: InputDecoration(
+                                hintText:
+                                    'URL tàbí ID àkójọ orin (àdáni ìwọ̀fún ni ó dára pẹ̀lú ìjẹ́rìí)',
+                                prefixIcon: const Icon(Icons.queue_music),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                isDense: true,
+                              ),
+                              textInputAction: TextInputAction.go,
+                              onSubmitted: (_) => _runPlaylistLoad(provider),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filled(
+                            onPressed: provider.isLoadingPlaylist
+                                ? null
+                                : () => _runPlaylistLoad(provider),
+                            icon: provider.isLoadingPlaylist
+                                ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.queue_music),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (provider.playlistTitle != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          provider.playlistTitle!,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (provider.error != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Text(
+                        provider.error!,
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error),
+                      ),
+                    ),
+                  if (provider.nowPlaying != null)
+                    _NowPlayingBar(provider: provider),
+                  Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _listFocusNode.requestFocus(),
+                      child: Focus(
+                        focusNode: _listFocusNode,
+                        canRequestFocus: true,
+                        child: provider.results.isEmpty && !provider.isSearching
+                            ? Padding(
+                                padding: EdgeInsets.symmetric(
+                                    horizontal: horizontalPadding),
+                                child: Center(
+                                  child: Text(
+                                    'Wa orin lati gbọ',
+                                    style: TextStyle(color: Colors.grey[500]),
+                                  ),
+                                ),
+                              )
+                            : ListView.builder(
+                                controller: _listScrollController,
+                                padding: EdgeInsets.symmetric(
+                                    horizontal: horizontalPadding),
+                                itemCount: provider.results.length,
+                                itemBuilder: (context, index) {
+                                  final track = provider.results[index];
+                                  final active = provider.nowPlaying?.videoId ==
+                                      track.videoId;
+                                  return StreamTrackTile(
+                                    track: track,
+                                    isActive: active,
+                                    isPlaying: active && provider.isPlaying,
+                                    onTap: () => _onTrackTap(provider, track),
+                                  );
+                                },
+                              ),
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
-            if (widget.showPlaylistLoader)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _playlistController,
-                        decoration: InputDecoration(
-                          hintText:
-                              'URL tàbí ID àkójọ orin (àdáni ìwọ̀fún ni ó dára pẹ̀lú ìjẹ́rìí)',
-                          prefixIcon: const Icon(Icons.queue_music),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          isDense: true,
-                        ),
-                        textInputAction: TextInputAction.go,
-                        onSubmitted: (_) => _runPlaylistLoad(provider),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton.filled(
-                      onPressed: provider.isLoadingPlaylist
-                          ? null
-                          : () => _runPlaylistLoad(provider),
-                      icon: provider.isLoadingPlaylist
-                          ? const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.queue_music),
-                    ),
-                  ],
-                ),
-              ),
-            if (provider.playlistTitle != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    provider.playlistTitle!,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 15,
-                    ),
-                  ),
-                ),
-              ),
-            if (provider.error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  provider.error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-            if (provider.nowPlaying != null) _NowPlayingBar(provider: provider),
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _listFocusNode.requestFocus(),
-                child: FocusableActionDetector(
-                  focusNode: _listFocusNode,
-                  autofocus: true,
-                  shortcuts: const {
-                    SingleActivator(LogicalKeyboardKey.arrowDown):
-                        _ScrollListIntent(1),
-                    SingleActivator(LogicalKeyboardKey.arrowUp):
-                        _ScrollListIntent(-1),
-                    SingleActivator(LogicalKeyboardKey.pageDown):
-                        _ScrollListIntent(5),
-                    SingleActivator(LogicalKeyboardKey.pageUp):
-                        _ScrollListIntent(-5),
-                  },
-                  actions: {
-                    _ScrollListIntent: CallbackAction<_ScrollListIntent>(
-                      onInvoke: (intent) {
-                        _scrollBy(intent.pages * 80.0);
-                        return null;
-                      },
-                    ),
-                  },
-                  child: provider.results.isEmpty && !provider.isSearching
-                      ? Padding(
-                          padding: EdgeInsets.symmetric(
-                              horizontal: horizontalPadding),
-                          child: Center(
-                            child: Text(
-                              'Wa orin lati gbọ',
-                              style: TextStyle(color: Colors.grey[500]),
-                            ),
-                          ),
-                        )
-                      : ListView.builder(
-                          controller: _listScrollController,
-                          padding: EdgeInsets.symmetric(
-                              horizontal: horizontalPadding),
-                          itemCount: provider.results.length,
-                          itemBuilder: (context, index) {
-                            final track = provider.results[index];
-                            final active =
-                                provider.nowPlaying?.videoId == track.videoId;
-                            return StreamTrackTile(
-                              track: track,
-                              isActive: active,
-                              isPlaying: active && provider.isPlaying,
-                              onTap: () => _onTrackTap(provider, track),
-                            );
-                          },
-                        ),
-                ),
-              ),
-            ),
-          ],
+          ),
         );
       },
     );
