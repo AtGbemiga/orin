@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../models/yt_stream_track.dart';
@@ -21,12 +22,13 @@ class _StreamScreenState extends State<StreamScreen> {
     text: 'PLuOltQm7RKqIkeVx7p7uoLEpWcvkuCojs',
   );
 
-  // Inside your State class:
   final _listFocusNode = FocusNode();
+  final _listScrollController = ScrollController();
 
   @override
   void dispose() {
     _listFocusNode.dispose();
+    _listScrollController.dispose();
     _queryController.dispose();
     _playlistController.dispose();
     super.dispose();
@@ -35,6 +37,7 @@ class _StreamScreenState extends State<StreamScreen> {
   Future<void> _runSearch(YtStreamProvider provider) async {
     FocusScope.of(context).unfocus();
     await provider.search(_queryController.text);
+    if (mounted) _listFocusNode.requestFocus();
   }
 
   Future<void> _runPlaylistLoad(YtStreamProvider provider) async {
@@ -47,16 +50,19 @@ class _StreamScreenState extends State<StreamScreen> {
       return;
     }
     await provider.loadPlaylist(parsed);
+    if (mounted) _listFocusNode.requestFocus();
   }
 
   Future<void> _onTrackTap(
       YtStreamProvider provider, YtStreamTrack track) async {
     if (provider.nowPlaying?.videoId == track.videoId && provider.isPlaying) {
       await provider.togglePlayPause();
+      if (mounted) _listFocusNode.requestFocus();
       return;
     }
     if (provider.nowPlaying?.videoId == track.videoId && !provider.isPlaying) {
       await provider.togglePlayPause();
+      if (mounted) _listFocusNode.requestFocus();
       return;
     }
     try {
@@ -66,13 +72,31 @@ class _StreamScreenState extends State<StreamScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(provider.error ?? 'Playback failed')),
       );
+    } finally {
+      // Restore focus after playback so arrow-key scrolling keeps working.
+      if (mounted) _listFocusNode.requestFocus();
     }
+  }
+
+  void _scrollBy(double delta) {
+    if (!_listScrollController.hasClients) return;
+    final position = _listScrollController.position;
+    final target = (_listScrollController.offset + delta)
+        .clamp(0.0, position.maxScrollExtent);
+    _listScrollController.animateTo(
+      target,
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOut,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Consumer<YtStreamProvider>(
       builder: (context, provider, _) {
+        final horizontalPadding =
+            MediaQuery.sizeOf(context).width < 600 ? 0.0 : 32.0;
+
         return Column(
           children: [
             Padding(
@@ -174,15 +198,31 @@ class _StreamScreenState extends State<StreamScreen> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => _listFocusNode.requestFocus(),
-                child: Focus(
+                child: FocusableActionDetector(
                   focusNode: _listFocusNode,
+                  autofocus: true,
+                  shortcuts: const {
+                    SingleActivator(LogicalKeyboardKey.arrowDown):
+                        _ScrollListIntent(1),
+                    SingleActivator(LogicalKeyboardKey.arrowUp):
+                        _ScrollListIntent(-1),
+                    SingleActivator(LogicalKeyboardKey.pageDown):
+                        _ScrollListIntent(5),
+                    SingleActivator(LogicalKeyboardKey.pageUp):
+                        _ScrollListIntent(-5),
+                  },
+                  actions: {
+                    _ScrollListIntent: CallbackAction<_ScrollListIntent>(
+                      onInvoke: (intent) {
+                        _scrollBy(intent.pages * 80.0);
+                        return null;
+                      },
+                    ),
+                  },
                   child: provider.results.isEmpty && !provider.isSearching
                       ? Padding(
                           padding: EdgeInsets.symmetric(
-                            horizontal: MediaQuery.sizeOf(context).width < 600
-                                ? 0.0
-                                : 32.0,
-                          ),
+                              horizontal: horizontalPadding),
                           child: Center(
                             child: Text(
                               'Wa orin lati gbọ',
@@ -191,12 +231,9 @@ class _StreamScreenState extends State<StreamScreen> {
                           ),
                         )
                       : ListView.builder(
-                          primary: true,
+                          controller: _listScrollController,
                           padding: EdgeInsets.symmetric(
-                            horizontal: MediaQuery.sizeOf(context).width < 600
-                                ? 0.0
-                                : 32.0,
-                          ),
+                              horizontal: horizontalPadding),
                           itemCount: provider.results.length,
                           itemBuilder: (context, index) {
                             final track = provider.results[index];
@@ -218,6 +255,13 @@ class _StreamScreenState extends State<StreamScreen> {
       },
     );
   }
+}
+
+/// Intent used to scroll the results list via keyboard.
+class _ScrollListIntent extends Intent {
+  /// Positive = down, negative = up. Magnitude scales the scroll amount.
+  final int pages;
+  const _ScrollListIntent(this.pages);
 }
 
 class _NowPlayingBar extends StatelessWidget {
