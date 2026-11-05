@@ -1,5 +1,5 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../models/yt_stream_track.dart';
@@ -17,18 +17,17 @@ class StreamScreen extends StatefulWidget {
 }
 
 class _StreamScreenState extends State<StreamScreen> {
+  static const double _playerHeight = 150;
+
   final _queryController = TextEditingController();
   final _playlistController = TextEditingController(
     text: 'PLuOltQm7RKqIkeVx7p7uoLEpWcvkuCojs',
   );
-
-  final _listFocusNode = FocusNode();
-  final _listScrollController = ScrollController();
+  final _scrollController = ScrollController();
 
   @override
   void dispose() {
-    _listFocusNode.dispose();
-    _listScrollController.dispose();
+    _scrollController.dispose();
     _queryController.dispose();
     _playlistController.dispose();
     super.dispose();
@@ -53,11 +52,7 @@ class _StreamScreenState extends State<StreamScreen> {
 
   Future<void> _onTrackTap(
       YtStreamProvider provider, YtStreamTrack track) async {
-    if (provider.nowPlaying?.videoId == track.videoId && provider.isPlaying) {
-      await provider.togglePlayPause();
-      return;
-    }
-    if (provider.nowPlaying?.videoId == track.videoId && !provider.isPlaying) {
+    if (provider.nowPlaying?.videoId == track.videoId) {
       await provider.togglePlayPause();
       return;
     }
@@ -71,25 +66,17 @@ class _StreamScreenState extends State<StreamScreen> {
     }
   }
 
-  void _scrollBy(double delta) {
-    if (!_listScrollController.hasClients) return;
-    final position = _listScrollController.position;
-    final target = (_listScrollController.offset + delta)
-        .clamp(0.0, position.maxScrollExtent);
-    _listScrollController.animateTo(
+  void _scrollByPage(double direction) {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    final delta = pos.viewportDimension * 0.7 * direction;
+    final target =
+        (_scrollController.offset + delta).clamp(0.0, pos.maxScrollExtent);
+    _scrollController.animateTo(
       target,
-      duration: const Duration(milliseconds: 150),
+      duration: const Duration(milliseconds: 200),
       curve: Curves.easeOut,
     );
-  }
-
-  // Detect whether a text field currently owns focus, so we don't hijack
-  // arrow keys while the user is typing.
-  bool get _isTyping {
-    final ctx = FocusManager.instance.primaryFocus?.context;
-    if (ctx == null) return false;
-    return ctx.widget is EditableText ||
-        ctx.findAncestorWidgetOfExactType<EditableText>() != null;
   }
 
   @override
@@ -98,187 +85,221 @@ class _StreamScreenState extends State<StreamScreen> {
       builder: (context, provider, _) {
         final horizontalPadding =
             MediaQuery.sizeOf(context).width < 600 ? 0.0 : 32.0;
+        final hasPlayer = provider.nowPlaying != null;
+        final bottomInset = hasPlayer ? _playerHeight + 8 : 16.0;
 
-        return Shortcuts(
-          shortcuts: const <ShortcutActivator, Intent>{
-            SingleActivator(LogicalKeyboardKey.arrowDown): _ScrollListIntent(1),
-            SingleActivator(LogicalKeyboardKey.arrowUp): _ScrollListIntent(-1),
-            SingleActivator(LogicalKeyboardKey.pageDown): _ScrollListIntent(5),
-            SingleActivator(LogicalKeyboardKey.pageUp): _ScrollListIntent(-5),
-          },
-          child: Actions(
-            actions: <Type, Action<Intent>>{
-              _ScrollListIntent: CallbackAction<_ScrollListIntent>(
-                onInvoke: (intent) {
-                  // If a text field is focused, let it handle the keys
-                  // (though arrows aren't used by text fields, this is
-                  // future-proofing; the shortcut would otherwise swallow
-                  // them).
-                  if (_isTyping) return null;
-                  _scrollBy(intent.pages * 80.0);
-                  return null;
-                },
-              ),
-            },
-            child: Focus(
-              // A focus scope that owns the shortcuts for the whole screen.
-              // It doesn't need to hold focus itself.
-              canRequestFocus: false,
-              skipTraversal: true,
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _queryController,
-                            decoration: InputDecoration(
-                              hintText: 'Wa orin lori YT…',
-                              prefixIcon: const Icon(Icons.search),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
+        return Stack(
+          children: [
+            // ---- The ONE scrollable: everything lives inside it ----
+            Positioned.fill(
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context).copyWith(
+                  scrollbars: false, // we draw our own below
+                  dragDevices: {
+                    PointerDeviceKind.touch,
+                    PointerDeviceKind.mouse,
+                    PointerDeviceKind.stylus,
+                    PointerDeviceKind.trackpad,
+                    PointerDeviceKind.unknown,
+                  },
+                ),
+                child: Scrollbar(
+                  controller: _scrollController,
+                  thumbVisibility: true,
+                  interactive: true,
+                  thickness: 14,
+                  radius: const Radius.circular(7),
+                  child: CustomScrollView(
+                    controller: _scrollController,
+                    primary: false,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: _buildSearchRow(provider),
+                      ),
+                      if (widget.showPlaylistLoader)
+                        SliverToBoxAdapter(
+                          child: _buildPlaylistRow(provider),
+                        ),
+                      if (provider.playlistTitle != null)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                            child: Text(
+                              provider.playlistTitle!,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 15,
                               ),
-                              isDense: true,
                             ),
-                            textInputAction: TextInputAction.search,
-                            onSubmitted: (_) => _runSearch(provider),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        IconButton.filled(
-                          onPressed: provider.isSearching
-                              ? null
-                              : () => _runSearch(provider),
-                          icon: provider.isSearching
-                              ? const SizedBox(
-                                  width: 22,
-                                  height: 22,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Icon(Icons.search),
+                      if (provider.error != null)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 4),
+                            child: Text(
+                              provider.error!,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          ),
                         ),
-                      ],
-                    ),
+                      if (provider.results.isEmpty && !provider.isSearching)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 48),
+                            child: Center(
+                              child: Text(
+                                'Wa orin lati gbọ',
+                                style: TextStyle(color: Colors.grey[500]),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        SliverPadding(
+                          padding: EdgeInsets.symmetric(
+                              horizontal: horizontalPadding),
+                          sliver: SliverList(
+                            delegate: SliverChildBuilderDelegate(
+                              (context, index) {
+                                final track = provider.results[index];
+                                final active = provider.nowPlaying?.videoId ==
+                                    track.videoId;
+                                return StreamTrackTile(
+                                  track: track,
+                                  isActive: active,
+                                  isPlaying: active && provider.isPlaying,
+                                  onTap: () => _onTrackTap(provider, track),
+                                );
+                              },
+                              childCount: provider.results.length,
+                            ),
+                          ),
+                        ),
+                      // Room so the overlay player never covers the last item.
+                      SliverToBoxAdapter(child: SizedBox(height: bottomInset)),
+                    ],
                   ),
-                  if (widget.showPlaylistLoader)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _playlistController,
-                              decoration: InputDecoration(
-                                hintText:
-                                    'URL tàbí ID àkójọ orin (àdáni ìwọ̀fún ni ó dára pẹ̀lú ìjẹ́rìí)',
-                                prefixIcon: const Icon(Icons.queue_music),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                isDense: true,
-                              ),
-                              textInputAction: TextInputAction.go,
-                              onSubmitted: (_) => _runPlaylistLoad(provider),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          IconButton.filled(
-                            onPressed: provider.isLoadingPlaylist
-                                ? null
-                                : () => _runPlaylistLoad(provider),
-                            icon: provider.isLoadingPlaylist
-                                ? const SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2),
-                                  )
-                                : const Icon(Icons.queue_music),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (provider.playlistTitle != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          provider.playlistTitle!,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 15,
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (provider.error != null)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Text(
-                        provider.error!,
-                        style: TextStyle(
-                            color: Theme.of(context).colorScheme.error),
-                      ),
-                    ),
-                  if (provider.nowPlaying != null)
-                    _NowPlayingBar(provider: provider),
-                  Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _listFocusNode.requestFocus(),
-                      child: Focus(
-                        focusNode: _listFocusNode,
-                        canRequestFocus: true,
-                        child: provider.results.isEmpty && !provider.isSearching
-                            ? Padding(
-                                padding: EdgeInsets.symmetric(
-                                    horizontal: horizontalPadding),
-                                child: Center(
-                                  child: Text(
-                                    'Wa orin lati gbọ',
-                                    style: TextStyle(color: Colors.grey[500]),
-                                  ),
-                                ),
-                              )
-                            : ListView.builder(
-                                controller: _listScrollController,
-                                padding: EdgeInsets.symmetric(
-                                    horizontal: horizontalPadding),
-                                itemCount: provider.results.length,
-                                itemBuilder: (context, index) {
-                                  final track = provider.results[index];
-                                  final active = provider.nowPlaying?.videoId ==
-                                      track.videoId;
-                                  return StreamTrackTile(
-                                    track: track,
-                                    isActive: active,
-                                    isPlaying: active && provider.isPlaying,
-                                    onTap: () => _onTrackTap(provider, track),
-                                  );
-                                },
-                              ),
-                      ),
-                    ),
+                ),
+              ),
+            ),
+
+            // ---- Click-to-scroll buttons (work with the on-screen dot) ----
+            Positioned(
+              right: 28,
+              bottom: bottomInset + 8,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FloatingActionButton.small(
+                    heroTag: 'scroll_up',
+                    onPressed: () => _scrollByPage(-1),
+                    child: const Icon(Icons.keyboard_arrow_up),
+                  ),
+                  const SizedBox(height: 8),
+                  FloatingActionButton.small(
+                    heroTag: 'scroll_down',
+                    onPressed: () => _scrollByPage(1),
+                    child: const Icon(Icons.keyboard_arrow_down),
                   ),
                 ],
               ),
             ),
-          ),
+
+            // ---- Player as a pure overlay: takes no layout space ----
+            if (hasPlayer)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: _playerHeight,
+                child: _NowPlayingBar(provider: provider),
+              ),
+          ],
         );
       },
     );
   }
-}
 
-/// Intent used to scroll the results list via keyboard.
-class _ScrollListIntent extends Intent {
-  /// Positive = down, negative = up. Magnitude scales the scroll amount.
-  final int pages;
-  const _ScrollListIntent(this.pages);
+  Widget _buildSearchRow(YtStreamProvider provider) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _queryController,
+              decoration: InputDecoration(
+                hintText: 'Wa orin lori YT…',
+                prefixIcon: const Icon(Icons.search),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                isDense: true,
+              ),
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _runSearch(provider),
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filled(
+            onPressed: provider.isSearching ? null : () => _runSearch(provider),
+            icon: provider.isSearching
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.search),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPlaylistRow(YtStreamProvider provider) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _playlistController,
+              decoration: InputDecoration(
+                hintText:
+                    'URL tàbí ID àkójọ orin (àdáni ìwọ̀fún ni ó dára pẹ̀lú ìjẹ́rìí)',
+                prefixIcon: const Icon(Icons.queue_music),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                isDense: true,
+              ),
+              textInputAction: TextInputAction.go,
+              onSubmitted: (_) => _runPlaylistLoad(provider),
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filled(
+            onPressed: provider.isLoadingPlaylist
+                ? null
+                : () => _runPlaylistLoad(provider),
+            icon: provider.isLoadingPlaylist
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.queue_music),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _NowPlayingBar extends StatelessWidget {
@@ -300,11 +321,12 @@ class _NowPlayingBar extends StatelessWidget {
         total.inMilliseconds > 0 ? total.inMilliseconds.toDouble() : 1.0;
 
     return Material(
-      elevation: 4,
+      elevation: 8,
       color: Theme.of(context).colorScheme.surfaceContainerHighest,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
         child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
@@ -336,12 +358,14 @@ class _NowPlayingBar extends StatelessWidget {
                 Row(
                   children: [
                     IconButton(
+                      visualDensity: VisualDensity.compact,
                       icon: Icon(
                         provider.isPlaying ? Icons.pause : Icons.play_arrow,
                       ),
                       onPressed: () => provider.togglePlayPause(),
                     ),
                     IconButton(
+                      visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.stop),
                       onPressed: () => provider.stop(),
                     ),
