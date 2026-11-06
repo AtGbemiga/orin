@@ -217,7 +217,7 @@ class _StreamScreenState extends State<StreamScreen> {
                 left: 0,
                 right: 0,
                 bottom: 0,
-                height: _playerHeight,
+                // height: _playerHeight,
                 child: _NowPlayingBar(provider: provider),
               ),
           ],
@@ -302,10 +302,19 @@ class _StreamScreenState extends State<StreamScreen> {
   }
 }
 
-class _NowPlayingBar extends StatelessWidget {
+class _NowPlayingBar extends StatefulWidget {
   final YtStreamProvider provider;
 
   const _NowPlayingBar({required this.provider});
+
+  @override
+  State<_NowPlayingBar> createState() => _NowPlayingBarState();
+}
+
+class _NowPlayingBarState extends State<_NowPlayingBar> {
+  bool _expanded = true;
+
+  YtStreamProvider get provider => widget.provider;
 
   String _format(Duration d) {
     final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
@@ -323,63 +332,171 @@ class _NowPlayingBar extends StatelessWidget {
     return Material(
       elevation: 8,
       color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding:
+              EdgeInsets.fromLTRB(16, _expanded ? 8 : 4, 16, _expanded ? 8 : 4),
+          child: _expanded
+              ? _buildExpanded(track, total, maxMs)
+              : _buildCollapsed(total),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildExpanded(YtStreamTrack track, Duration total, double maxMs) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
           children: [
-            Text(
-              track.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w600),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    track.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    track.artist,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Colors.grey[400], fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.keyboard_arrow_down),
+              tooltip: 'Collapse',
+              onPressed: () => setState(() => _expanded = false),
+            ),
+          ],
+        ),
+        Slider(
+          value: provider.position.inMilliseconds
+              .clamp(0, maxMs.toInt())
+              .toDouble(),
+          max: maxMs,
+          onChanged: total.inMilliseconds > 0
+              ? (v) => provider.seek(Duration(milliseconds: v.round()))
+              : null,
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(_format(provider.position),
+                style: const TextStyle(fontSize: 12)),
+            Row(
+              children: [
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    provider.isPlaying ? Icons.pause : Icons.play_arrow,
+                  ),
+                  onPressed: () => provider.togglePlayPause(),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.stop),
+                  onPressed: () => provider.stop(),
+                ),
+              ],
             ),
             Text(
-              track.artist,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Colors.grey[400], fontSize: 13),
+              total.inMilliseconds > 0 ? _format(total) : '--:--',
+              style: const TextStyle(fontSize: 12),
             ),
-            Slider(
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCollapsed(Duration total) {
+    final maxMs =
+        total.inMilliseconds > 0 ? total.inMilliseconds.toDouble() : 1.0;
+
+    return Row(
+      children: [
+        // Timestamp: always visible on the left
+        SizedBox(
+          width: 76,
+          child: Text(
+            '${_format(provider.position)}/${total.inMilliseconds > 0 ? _format(total) : '--:--'}',
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.visible,
+            style: const TextStyle(
+              fontSize: 11,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+
+        // Seek bar
+        Expanded(
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 2,
+              thumbShape: const RoundSliderThumbShape(
+                enabledThumbRadius: 5,
+              ),
+              overlayShape: const RoundSliderOverlayShape(
+                overlayRadius: 10,
+              ),
+            ),
+            child: Slider(
               value: provider.position.inMilliseconds
                   .clamp(0, maxMs.toInt())
                   .toDouble(),
               max: maxMs,
               onChanged: total.inMilliseconds > 0
-                  ? (v) => provider.seek(Duration(milliseconds: v.round()))
+                  ? (v) => provider.seek(
+                        Duration(milliseconds: v.round()),
+                      )
                   : null,
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(_format(provider.position),
-                    style: const TextStyle(fontSize: 12)),
-                Row(
-                  children: [
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(
-                        provider.isPlaying ? Icons.pause : Icons.play_arrow,
-                      ),
-                      onPressed: () => provider.togglePlayPause(),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.stop),
-                      onPressed: () => provider.stop(),
-                    ),
-                  ],
-                ),
-                Text(
-                  total.inMilliseconds > 0 ? _format(total) : '--:--',
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
-      ),
+
+        // Play / pause
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints(
+            minWidth: 36,
+            minHeight: 36,
+          ),
+          padding: EdgeInsets.zero,
+          icon: Icon(
+            provider.isPlaying ? Icons.pause : Icons.play_arrow,
+            size: 20,
+          ),
+          onPressed: () => provider.togglePlayPause(),
+        ),
+
+        // Expand
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints(
+            minWidth: 36,
+            minHeight: 36,
+          ),
+          padding: EdgeInsets.zero,
+          icon: const Icon(Icons.keyboard_arrow_up, size: 20),
+          tooltip: 'Expand',
+          onPressed: () => setState(() => _expanded = true),
+        ),
+      ],
     );
   }
 }
