@@ -8,16 +8,26 @@ class StreamTrackTile extends StatelessWidget {
   final bool isPlaying;
   final VoidCallback onTap;
 
+  // ---- download support ----
+  final VoidCallback? onDownload;
+  final bool isDownloading;
+  final bool isDownloaded;
+
   const StreamTrackTile({
     super.key,
     required this.track,
     required this.isActive,
     required this.isPlaying,
     required this.onTap,
+    this.onDownload,
+    this.isDownloading = false,
+    this.isDownloaded = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+
     return ListTile(
       leading: _Thumbnail(url: track.thumbnail),
       title: Text(
@@ -36,11 +46,69 @@ class StreamTrackTile extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: Icon(
-        isActive && isPlaying ? Icons.pause_circle_filled : Icons.play_circle,
-        color: isActive ? Theme.of(context).colorScheme.primary : null,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (onDownload != null)
+            _DownloadButton(
+              isDownloading: isDownloading,
+              isDownloaded: isDownloaded,
+              onPressed: onDownload!,
+            ),
+          const SizedBox(width: 4),
+          Icon(
+            isActive && isPlaying
+                ? Icons.pause_circle_filled
+                : Icons.play_circle,
+            color: isActive ? primary : null,
+          ),
+        ],
       ),
       onTap: onTap,
+    );
+  }
+}
+
+/// Trailing download affordance: idle → spinner → done.
+/// Once downloaded, the button is disabled (re-download is a no-op in provider).
+class _DownloadButton extends StatelessWidget {
+  final bool isDownloading;
+  final bool isDownloaded;
+  final VoidCallback onPressed;
+
+  const _DownloadButton({
+    required this.isDownloading,
+    required this.isDownloaded,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (isDownloading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 12),
+        child: SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+
+    if (isDownloaded) {
+      return IconButton(
+        visualDensity: VisualDensity.compact,
+        icon: const Icon(Icons.download_done, color: Colors.greenAccent),
+        tooltip: 'Downloaded',
+        onPressed: null, // already downloaded — no-op
+      );
+    }
+
+    return IconButton(
+      visualDensity: VisualDensity.compact,
+      icon: const Icon(Icons.download_outlined),
+      tooltip: 'Download',
+      onPressed: onPressed,
     );
   }
 }

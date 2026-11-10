@@ -21,3 +21,21 @@ ic_launcher*
 Icon-App*
 colors.xml
 devtools_options.yaml
+
+
+# Generated plugin/admin files
+**/plugin/
+**/admin/
+
+# Standard Flutter/Dart ignores (you likely have these, but verify)
+.dart_tool/
+build/
+.flutter-plugins
+
+# Sensitive keys and session files
+.mini_kek_passphrase
+.mini_sse_kek
+.session_key
+.vid_stamp
+
+data/

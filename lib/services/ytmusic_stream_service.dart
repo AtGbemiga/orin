@@ -8,8 +8,7 @@ import 'package:just_audio/just_audio.dart';
 import '../config/stream_server_config.dart';
 import '../models/yt_stream_track.dart';
 import 'ytm_auth_storage.dart';
-import 'ytm_http_client.dart'
-    if (dart.library.html) 'ytm_http_client_web.dart';
+import 'ytm_http_client.dart' if (dart.library.html) 'ytm_http_client_web.dart';
 
 class YtmusicStreamService {
   final AudioPlayer _player = AudioPlayer();
@@ -73,7 +72,8 @@ class YtmusicStreamService {
     final q = query.trim();
     if (q.isEmpty) return [];
 
-    final uri = Uri.parse('${StreamServerConfig.baseUrl}/ytmusic/search').replace(
+    final uri =
+        Uri.parse('${StreamServerConfig.baseUrl}/ytmusic/search').replace(
       queryParameters: {'q': q, 'limit': limit.toString()},
     );
 
@@ -159,5 +159,63 @@ class YtmusicStreamService {
 
   void dispose() {
     _player.dispose();
+  }
+
+  Future<Map<String, dynamic>> downloadTrack(YtStreamTrack track) async {
+    final uri =
+        Uri.parse('${StreamServerConfig.baseUrl}/ytmusic/download/track');
+    final headers = _mergeHeaders(await _authHeaders());
+    final resp = await http
+        .post(
+          uri,
+          headers: {...headers, 'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'videoId': track.videoId,
+            'title': track.title,
+          }),
+        )
+        .timeout(const Duration(minutes: 10));
+
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode != 200 || body['ok'] != true) {
+      throw Exception(body['message'] ?? 'Download failed');
+    }
+    return body;
+  }
+
+  Future<String> startPlaylistDownload(List<YtStreamTrack> tracks) async {
+    final uri =
+        Uri.parse('${StreamServerConfig.baseUrl}/ytmusic/download/playlist');
+    final headers = _mergeHeaders(await _authHeaders());
+    final resp = await http
+        .post(
+          uri,
+          headers: {...headers, 'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'tracks': [
+              for (final t in tracks) {'videoId': t.videoId, 'title': t.title},
+            ],
+          }),
+        )
+        .timeout(const Duration(seconds: 30));
+
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode != 200 || body['ok'] != true) {
+      throw Exception(body['message'] ?? 'Playlist download failed');
+    }
+    return body['jobId'] as String;
+  }
+
+  Future<Map<String, dynamic>> playlistDownloadStatus(String jobId) async {
+    final uri = Uri.parse(
+        '${StreamServerConfig.baseUrl}/ytmusic/download/playlist/$jobId');
+    final resp = await http
+        .get(uri, headers: _mergeHeaders(await _authHeaders()))
+        .timeout(const Duration(seconds: 30));
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode != 200 || body['ok'] != true) {
+      throw Exception(body['message'] ?? 'Status check failed');
+    }
+    return body;
   }
 }

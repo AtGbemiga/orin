@@ -123,16 +123,7 @@ class _StreamScreenState extends State<StreamScreen> {
                         ),
                       if (provider.playlistTitle != null)
                         SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                            child: Text(
-                              provider.playlistTitle!,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 15,
-                              ),
-                            ),
-                          ),
+                          child: _buildPlaylistHeader(provider),
                         ),
                       if (provider.error != null)
                         SliverToBoxAdapter(
@@ -170,11 +161,39 @@ class _StreamScreenState extends State<StreamScreen> {
                                 final track = provider.results[index];
                                 final active = provider.nowPlaying?.videoId ==
                                     track.videoId;
+                                final downloading =
+                                    provider.isDownloading(track.videoId);
+                                final downloaded =
+                                    provider.isDownloaded(track.videoId);
+
                                 return StreamTrackTile(
                                   track: track,
                                   isActive: active,
                                   isPlaying: active && provider.isPlaying,
                                   onTap: () => _onTrackTap(provider, track),
+                                  isDownloading: downloading,
+                                  isDownloaded: downloaded,
+                                  onDownload: () async {
+                                    try {
+                                      await provider.downloadTrack(track);
+                                      if (!mounted) return;
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content:
+                                              Text('Saved “${track.title}”'),
+                                        ),
+                                      );
+                                    } catch (e) {
+                                      if (!mounted) return;
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text('Download failed: $e'),
+                                        ),
+                                      );
+                                    }
+                                  },
                                 );
                               },
                               childCount: provider.results.length,
@@ -223,6 +242,79 @@ class _StreamScreenState extends State<StreamScreen> {
           ],
         );
       },
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Playlist header — title + "Download all" / progress
+  // ---------------------------------------------------------------------------
+  Widget _buildPlaylistHeader(YtStreamProvider provider) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              provider.playlistTitle!,
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 15,
+              ),
+            ),
+          ),
+          if (provider.isDownloadingPlaylist)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    value: provider.playlistTotal == 0
+                        ? null
+                        : provider.playlistCompleted / provider.playlistTotal,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${provider.playlistCompleted}/${provider.playlistTotal}'
+                  '${provider.playlistFailed > 0 ? ' (${provider.playlistFailed}✗)' : ''}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ],
+            )
+          else
+            FilledButton.tonalIcon(
+              icon: const Icon(Icons.download, size: 18),
+              label: const Text('Download all'),
+              onPressed: provider.results.isEmpty
+                  ? null
+                  : () async {
+                      try {
+                        await provider.downloadPlaylist(provider.results);
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Playlist saved '
+                              '(${provider.playlistCompleted}/'
+                              '${provider.playlistTotal})',
+                            ),
+                          ),
+                        );
+                      } catch (e) {
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Playlist download failed: $e'),
+                          ),
+                        );
+                      }
+                    },
+            ),
+        ],
+      ),
     );
   }
 
