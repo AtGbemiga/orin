@@ -68,6 +68,7 @@ class YtStreamProvider extends ChangeNotifier {
       _duration = d;
       notifyListeners();
     });
+    refreshDownloaded();
   }
 
   // ---------------------------------------------------------------------------
@@ -97,6 +98,22 @@ class YtStreamProvider extends ChangeNotifier {
     } finally {
       _isSearching = false;
       notifyListeners();
+    }
+    refreshDownloaded();
+  }
+
+  Future<void> refreshDownloaded() async {
+    try {
+      final items = await _service.fetchDownloaded();
+      _downloadedUrls.clear();
+      for (final it in items) {
+        final vid = it['videoId'] as String?;
+        final url = it['url'] as String?;
+        if (vid != null && url != null) _downloadedUrls[vid] = url;
+      }
+      notifyListeners();
+    } catch (_) {
+      // Silent — server may be temporarily unreachable; UI just won't show ✓ yet.
     }
   }
 

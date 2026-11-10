@@ -183,6 +183,21 @@ class YtmusicStreamService {
     return body;
   }
 
+  Future<List<Map<String, dynamic>>> fetchDownloaded() async {
+    final uri = Uri.parse('${StreamServerConfig.baseUrl}/ytmusic/downloaded');
+    final resp = await http
+        .get(uri, headers: _mergeHeaders(await _authHeaders()))
+        .timeout(const Duration(seconds: 30));
+
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode != 200 || body['ok'] != true) {
+      throw Exception(body['message'] ?? 'Failed to fetch downloads');
+    }
+    return (body['results'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+  }
+
   Future<String> startPlaylistDownload(List<YtStreamTrack> tracks) async {
     final uri =
         Uri.parse('${StreamServerConfig.baseUrl}/ytmusic/download/playlist');
