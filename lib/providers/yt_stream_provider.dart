@@ -102,6 +102,22 @@ class YtStreamProvider extends ChangeNotifier {
     refreshDownloaded();
   }
 
+  /// Play a track by its direct SeaweedFS URL.
+  /// Used *only* by DownloadsScreen. StreamScreen continues to use [play].
+  Future<void> playDownloadedUrl(YtStreamTrack track, String url) async {
+    _error = null;
+    _nowPlaying = track;
+    notifyListeners();
+
+    try {
+      await _service.playDirectUrl(url);
+    } catch (e) {
+      _error = e.toString();
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   Future<void> refreshDownloaded() async {
     try {
       final items = await _service.fetchDownloaded();

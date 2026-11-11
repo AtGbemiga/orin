@@ -249,6 +249,9 @@ class _StreamScreenState extends State<StreamScreen> {
   // Playlist header — title + "Download all" / progress
   // ---------------------------------------------------------------------------
   Widget _buildPlaylistHeader(YtStreamProvider provider) {
+    final allDownloaded = provider.results.isNotEmpty &&
+        provider.results.every((t) => provider.isDownloaded(t.videoId));
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
       child: Row(
@@ -284,15 +287,32 @@ class _StreamScreenState extends State<StreamScreen> {
                 ),
               ],
             )
+          else if (allDownloaded)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: const [
+                Icon(Icons.download_done, color: Colors.greenAccent, size: 18),
+                SizedBox(width: 6),
+                Text('All saved', style: TextStyle(fontSize: 12)),
+              ],
+            )
           else
             FilledButton.tonalIcon(
               icon: const Icon(Icons.download, size: 18),
-              label: const Text('Download all'),
+              label: Text(
+                provider.results.isEmpty
+                    ? 'Download all'
+                    : 'Download all (${provider.results.where((t) => !provider.isDownloaded(t.videoId)).length})',
+              ),
               onPressed: provider.results.isEmpty
                   ? null
                   : () async {
+                      final missing = provider.results
+                          .where((t) => !provider.isDownloaded(t.videoId))
+                          .toList();
+                      if (missing.isEmpty) return;
                       try {
-                        await provider.downloadPlaylist(provider.results);
+                        await provider.downloadPlaylist(missing);
                         if (!mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
@@ -307,8 +327,7 @@ class _StreamScreenState extends State<StreamScreen> {
                         if (!mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                            content: Text('Playlist download failed: $e'),
-                          ),
+                              content: Text('Playlist download failed: $e')),
                         );
                       }
                     },

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:orin/screens/downloads_screen.dart';
 import '../services/ytm_auth_storage.dart';
 import '../widgets/ytm_auth_dialog.dart';
 import 'stream_screen.dart';
@@ -13,6 +14,7 @@ class WebStreamHome extends StatefulWidget {
 
 class _WebStreamHomeState extends State<WebStreamHome> {
   bool _hasAuth = false;
+  int _tabIndex = 0;
 
   @override
   void initState() {
@@ -40,10 +42,13 @@ class _WebStreamHomeState extends State<WebStreamHome> {
   }
 
   @override
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ẹrọ orin — Afẹ́fẹ́'),
+        title: Text(
+          _tabIndex == 0 ? 'Ẹrọ orin — Wá' : 'Ẹrọ orin — Ìkójọpọ̀',
+        ),
         actions: [
           IconButton(
             tooltip: 'Browser credentials',
@@ -55,7 +60,29 @@ class _WebStreamHomeState extends State<WebStreamHome> {
           ),
         ],
       ),
-      body: const StreamScreen(showPlaylistLoader: true),
+      body: IndexedStack(
+        index: _tabIndex,
+        children: const [
+          StreamScreen(showPlaylistLoader: true),
+          DownloadsScreen(),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tabIndex,
+        onDestinationSelected: (i) => setState(() => _tabIndex = i),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.search),
+            selectedIcon: Icon(Icons.search),
+            label: 'Wá',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.library_music_outlined),
+            selectedIcon: Icon(Icons.library_music),
+            label: 'Ìkójọpọ̀',
+          ),
+        ],
+      ),
     );
   }
 }

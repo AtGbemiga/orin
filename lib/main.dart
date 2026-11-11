@@ -1,6 +1,7 @@
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:orin/providers/downloads_provider.dart';
 import 'package:provider/provider.dart';
 import 'providers/music_provider.dart';
 import 'providers/yt_stream_provider.dart';
@@ -28,8 +29,12 @@ class MyApp extends StatelessWidget {
     );
 
     if (kIsWeb) {
-      return ChangeNotifierProvider(
-        create: (_) => YtStreamProvider(),
+      return MultiProvider(
+        // Change this from ChangeNotifierProvider to MultiProvider
+        providers: [
+          ChangeNotifierProvider(create: (_) => YtStreamProvider()),
+          ChangeNotifierProvider(create: (_) => DownloadsProvider()),
+        ],
         child: MaterialApp(
           title: 'Ẹrọ orin — Afẹfẹ',
           theme: theme,
@@ -42,6 +47,7 @@ class MyApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => MusicProvider()),
+        ChangeNotifierProvider(create: (_) => DownloadsProvider()),
         ChangeNotifierProvider(create: (_) => YtStreamProvider()),
       ],
       child: MaterialApp(

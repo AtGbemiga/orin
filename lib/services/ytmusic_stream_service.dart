@@ -129,6 +129,9 @@ class YtmusicStreamService {
     return (title: title, tracks: tracks);
   }
 
+  // ---------------------------------------------------------------------------
+  // Playback — stream (StreamScreen)
+  // ---------------------------------------------------------------------------
   Future<void> playTrack(YtStreamTrack track) async {
     final url = track.playUrl;
     final authHeaders = await _authHeaders();
@@ -149,6 +152,13 @@ class YtmusicStreamService {
     await _player.play();
   }
 
+  /// Play a direct URL (SeaweedFS). Used only by DownloadsScreen.
+  /// No auth headers, no proxying — just hand the URL to the player.
+  Future<void> playDirectUrl(String url) async {
+    await _player.setUrl(url);
+    await _player.play();
+  }
+
   Future<void> pause() => _player.pause();
   Future<void> resume() => _player.play();
   Future<void> stop() => _player.stop();
@@ -157,10 +167,9 @@ class YtmusicStreamService {
   Future<void> setVolume(double volume) =>
       _player.setVolume(volume.clamp(0.0, 1.0));
 
-  void dispose() {
-    _player.dispose();
-  }
-
+  // ---------------------------------------------------------------------------
+  // Downloads — single track
+  // ---------------------------------------------------------------------------
   Future<Map<String, dynamic>> downloadTrack(YtStreamTrack track) async {
     final uri =
         Uri.parse('${StreamServerConfig.baseUrl}/ytmusic/download/track');
@@ -172,6 +181,9 @@ class YtmusicStreamService {
           body: jsonEncode({
             'videoId': track.videoId,
             'title': track.title,
+            'artist': track.artist,
+            'duration': track.duration,
+            'thumbnail': track.thumbnail,
           }),
         )
         .timeout(const Duration(minutes: 10));
@@ -181,21 +193,6 @@ class YtmusicStreamService {
       throw Exception(body['message'] ?? 'Download failed');
     }
     return body;
-  }
-
-  Future<List<Map<String, dynamic>>> fetchDownloaded() async {
-    final uri = Uri.parse('${StreamServerConfig.baseUrl}/ytmusic/downloaded');
-    final resp = await http
-        .get(uri, headers: _mergeHeaders(await _authHeaders()))
-        .timeout(const Duration(seconds: 30));
-
-    final body = jsonDecode(resp.body) as Map<String, dynamic>;
-    if (resp.statusCode != 200 || body['ok'] != true) {
-      throw Exception(body['message'] ?? 'Failed to fetch downloads');
-    }
-    return (body['results'] as List<dynamic>? ?? [])
-        .whereType<Map<String, dynamic>>()
-        .toList();
   }
 
   Future<String> startPlaylistDownload(List<YtStreamTrack> tracks) async {
@@ -208,7 +205,14 @@ class YtmusicStreamService {
           headers: {...headers, 'Content-Type': 'application/json'},
           body: jsonEncode({
             'tracks': [
-              for (final t in tracks) {'videoId': t.videoId, 'title': t.title},
+              for (final t in tracks)
+                {
+                  'videoId': t.videoId,
+                  'title': t.title,
+                  'artist': t.artist,
+                  'duration': t.duration,
+                  'thumbnail': t.thumbnail,
+                },
             ],
           }),
         )
@@ -232,5 +236,58 @@ class YtmusicStreamService {
       throw Exception(body['message'] ?? 'Status check failed');
     }
     return body;
+  }
+
+  /// Current "downloaded" set: videoId -> SeaweedFS URL.
+  /// Used by the provider to mark tiles as downloaded after reload.
+  Future<List<Map<String, dynamic>>> fetchDownloaded() async {
+    final uri = Uri.parse('${StreamServerConfig.baseUrl}/ytmusic/downloaded');
+    final resp = await http
+        .get(uri, headers: _mergeHeaders(await _authHeaders()))
+        .timeout(const Duration(seconds: 30));
+
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode != 200 || body['ok'] != true) {
+      throw Exception(body['message'] ?? 'Failed to fetch downloads');
+    }
+    return (body['results'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+  }
+
+  /// Full downloads library: track metadata + SeaweedFS URL together.
+  /// The URL is kept as a sibling of the track, never on the track itself.
+  Future<List<({YtStreamTrack track, String url})>> fetchDownloads() async {
+    final uri = Uri.parse('${StreamServerConfig.baseUrl}/ytmusic/downloads');
+    final resp = await http
+        .get(uri, headers: _mergeHeaders(await _authHeaders()))
+        .timeout(const Duration(seconds: 60));
+
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode != 200 || body['ok'] != true) {
+      throw Exception(body['message'] ?? 'Failed to fetch downloads');
+    }
+
+    final list = (body['results'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+
+    return [
+      for (final m in list)
+        (
+          track: YtStreamTrack.fromJson({
+            'videoId': m['videoId'],
+            'title': m['title'] ?? 'Unknown',
+            'artist': m['artist'] ?? '',
+            'duration': m['duration'],
+            'thumbnail': m['thumbnail'],
+          }),
+          url: (m['url'] as String? ?? ''),
+        ),
+    ];
+  }
+
+  void dispose() {
+    _player.dispose();
   }
 }
