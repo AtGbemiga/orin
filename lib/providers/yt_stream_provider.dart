@@ -105,11 +105,15 @@ class YtStreamProvider extends ChangeNotifier {
   /// Play a track by its direct SeaweedFS URL.
   /// Used *only* by DownloadsScreen. StreamScreen continues to use [play].
   Future<void> playDownloadedUrl(YtStreamTrack track, String url) async {
+    // The URL passed in is now the Flask proxy URL.
+    // We just use the standard play method, but we override the playUrl.
+
     _error = null;
     _nowPlaying = track;
     notifyListeners();
 
     try {
+      // Call the service's playDirectUrl (we'll keep it, but it just plays a URL)
       await _service.playDirectUrl(url);
     } catch (e) {
       _error = e.toString();
