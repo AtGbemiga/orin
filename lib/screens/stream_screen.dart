@@ -229,16 +229,6 @@ class _StreamScreenState extends State<StreamScreen> {
                 ],
               ),
             ),
-
-            // ---- Player as a pure overlay: takes no layout space ----
-            if (hasPlayer)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                // height: _playerHeight,
-                child: _NowPlayingBar(provider: provider),
-              ),
           ],
         );
       },
