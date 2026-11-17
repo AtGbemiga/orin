@@ -2,6 +2,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:orin/providers/downloads_provider.dart';
+import 'package:orin/providers/mobile_downloads_provider.dart';
 import 'package:provider/provider.dart';
 import 'providers/music_provider.dart';
 import 'providers/yt_stream_provider.dart';
@@ -48,10 +49,11 @@ class MyApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider(create: (_) => MusicProvider()),
         ChangeNotifierProvider(create: (_) => DownloadsProvider()),
+        ChangeNotifierProvider(create: (_) => MobileDownloadsProvider()),
         ChangeNotifierProvider(create: (_) => YtStreamProvider()),
       ],
       child: MaterialApp(
-        title: 'Music Player',
+        title: 'Orin',
         theme: theme,
         home: const HomeScreen(),
         debugShowCheckedModeBanner: false,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:orin/screens/mobile_downloads_screen.dart';
 import 'package:provider/provider.dart';
 import '../providers/music_provider.dart';
 import '../screens/player_screen.dart';
@@ -38,7 +39,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       body: switch (_selectedIndex) {
-        0 => const LibraryScreen(),
+        0 => const MobileDownloadsScreen(),
         1 => const PlayerScreen(),
         _ => const StreamScreen(),
       },
