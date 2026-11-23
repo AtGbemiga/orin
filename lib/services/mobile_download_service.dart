@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 import '../config/stream_server_config.dart';
 import '../models/yt_stream_track.dart';
@@ -11,21 +10,20 @@ import '../models/yt_stream_track.dart';
 class MobileDownloadService {
   final Dio _dio = Dio();
 
-  /// Returns the directory where MP3s will be saved.
+  /// Returns the directory where MP3s and JPGs will be saved.
+  /// Uses scoped storage (Android/data/...) so no storage permissions are needed.
   Future<Directory> _getLocalDir() async {
-    // For Android, external storage is better so users can find the files.
+    Directory baseDir;
     if (Platform.isAndroid) {
-      final status = await Permission.storage.request();
-      if (status.isGranted) {
-        final dir = Directory('/storage/emulated/0/Download/Orin');
-        if (!await dir.exists()) await dir.create(recursive: true);
-        return dir;
-      }
+      baseDir = (await getExternalStorageDirectory())!;
+    } else {
+      baseDir = await getApplicationDocumentsDirectory();
     }
-    // Fallback to app documents directory
-    final dir = await getApplicationDocumentsDirectory();
-    final orinDir = Directory('${dir.path}/Orin');
-    if (!await orinDir.exists()) await orinDir.create(recursive: true);
+
+    final orinDir = Directory('${baseDir.path}/Orin');
+    if (!await orinDir.exists()) {
+      await orinDir.create(recursive: true);
+    }
     return orinDir;
   }
 
@@ -38,7 +36,7 @@ class MobileDownloadService {
 
     for (final file in files) {
       if (file is File && file.path.endsWith('.mp3')) {
-        // We will also save a .json sidecar with metadata when downloading
+        // We also saved a .json sidecar with metadata when downloading
         final metaFile = File(file.path.replaceAll('.mp3', '.json'));
         if (await metaFile.exists()) {
           final metaString = await metaFile.readAsString();
@@ -91,16 +89,29 @@ class MobileDownloadService {
       // If we don't have this file, download it!
       if (!await localFile.exists()) {
         try {
+          // 1. Download Audio
           await _dio.download(url, filePath);
 
-          // Save metadata sidecar for local UI
+          // 2. Download Thumbnail
+          String? localThumbPath;
+          final remoteThumb = remote['thumbnail'] as String?;
+          if (remoteThumb != null && remoteThumb.isNotEmpty) {
+            localThumbPath = '${dir.path}/$safeTitle [$videoId].jpg';
+            try {
+              await _dio.download(remoteThumb, localThumbPath);
+            } catch (_) {
+              localThumbPath = null; // Ignore thumb download failure
+            }
+          }
+
+          // 3. Save metadata sidecar for local UI
           final metaFile = File('${dir.path}/$safeTitle [$videoId].json');
           await metaFile.writeAsString(jsonEncode({
             'videoId': videoId,
             'title': title,
             'artist': remote['artist'] ?? '',
             'duration': remote['duration'],
-            'thumbnail': remote['thumbnail'],
+            'thumbnail': localThumbPath, // Save LOCAL path
             // For local playback, we override playUrl to point to the local file
             'playUrl': filePath,
           }));
@@ -113,5 +124,29 @@ class MobileDownloadService {
     }
 
     return (newSongs: newSongsCount, hadNew: newSongsCount > 0);
+  }
+
+  /// Deletes all locally downloaded files and metadata.
+  Future<void> clearAllDownloads() async {
+    final dir = await _getLocalDir();
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
+  }
+
+  /// Deletes a single song (audio, thumbnail, and metadata) by videoId.
+  Future<void> deleteSingleDownload(String videoId) async {
+    final dir = await _getLocalDir();
+    final files = dir.listSync();
+
+    for (final file in files) {
+      if (file is File && file.path.contains('[$videoId]')) {
+        try {
+          await file.delete();
+        } catch (_) {
+          // Ignore if file is locked or already deleted
+        }
+      }
+    }
   }
 }

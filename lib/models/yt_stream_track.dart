@@ -8,6 +8,9 @@ class YtStreamTrack {
   final String? duration;
   final String? thumbnail;
 
+  // ADD THIS:
+  final String? localPath;
+
   const YtStreamTrack({
     required this.videoId,
     required this.title,
@@ -15,6 +18,7 @@ class YtStreamTrack {
     this.album,
     this.duration,
     this.thumbnail,
+    this.localPath, // ADD THIS
   });
 
   factory YtStreamTrack.fromJson(Map<String, dynamic> json) {
@@ -25,9 +29,12 @@ class YtStreamTrack {
       album: json['album'] as String?,
       duration: json['duration'] as String?,
       thumbnail: json['thumbnail'] as String?,
+      // Read the local path from the JSON sidecar
+      localPath: json['playUrl'] as String?,
     );
   }
 
+  // If localPath exists, use it. Otherwise, fallback to the network URL.
   String get playUrl =>
-      '${StreamServerConfig.baseUrl}/ytmusic/play/$videoId';
+      localPath ?? '${StreamServerConfig.baseUrl}/ytmusic/play/$videoId';
 }

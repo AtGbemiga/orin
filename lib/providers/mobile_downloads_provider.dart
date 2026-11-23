@@ -31,4 +31,16 @@ class MobileDownloadsProvider extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  /// Deletes ALL downloaded songs and refreshes the list.
+  Future<void> clearAllDownloads() async {
+    await _service.clearAllDownloads();
+    await loadLocalSongs();
+  }
+
+  /// Deletes a single downloaded song and refreshes the list.
+  Future<void> deleteSingleDownload(String videoId) async {
+    await _service.deleteSingleDownload(videoId);
+    await loadLocalSongs();
+  }
 }
