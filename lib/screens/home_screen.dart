@@ -3,9 +3,7 @@ import 'package:orin/screens/mobile_downloads_screen.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/mobile_downloads_provider.dart';
-import '../providers/music_provider.dart';
 import '../providers/playlist_provider.dart';
-import '../screens/player_screen.dart';
 import '../screens/stream_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -21,9 +19,6 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      Provider.of<MusicProvider>(context, listen: false).loadMusic();
-    });
   }
 
   // Inside HomeScreen
@@ -102,7 +97,6 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: switch (_selectedIndex) {
         0 => const MobileDownloadsScreen(),
-        1 => const PlayerScreen(),
         _ => const StreamScreen(),
       },
       bottomNavigationBar: BottomNavigationBar(

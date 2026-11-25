@@ -6,7 +6,6 @@ import 'package:orin/providers/local_player_provider.dart';
 import 'package:orin/providers/mobile_downloads_provider.dart';
 import 'package:orin/providers/playlist_provider.dart';
 import 'package:provider/provider.dart';
-import 'providers/music_provider.dart';
 import 'providers/yt_stream_provider.dart';
 import 'screens/home_screen.dart';
 import 'screens/web_stream_home.dart';
@@ -51,7 +50,6 @@ class MyApp extends StatelessWidget {
 
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => MusicProvider()),
         ChangeNotifierProvider(create: (_) => DownloadsProvider()),
         ChangeNotifierProvider(create: (_) => MobileDownloadsProvider()),
         ChangeNotifierProvider(create: (_) => LocalPlayerProvider()),
