@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/local_player_provider.dart';
+import '../providers/playlist_provider.dart'; // ADDED
 
 class LocalPlayerScreen extends StatelessWidget {
   const LocalPlayerScreen({super.key});
@@ -39,6 +40,56 @@ class LocalPlayerScreen extends StatelessWidget {
     }
   }
 
+  // ADDED: Show the Add to Playlist Menu
+  void _showAddToPlaylistMenu(
+      BuildContext context, String videoId, String title) {
+    final playlistProvider = context.read<PlaylistProvider>();
+
+    showModalBottomSheet(
+      context: context,
+      builder: (context) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  'Fi "$title" sí Àkójọpọ̀',
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+              if (playlistProvider.playlists.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('Kò sí àkójọpọ̀ kankan'),
+                )
+              else
+                ...playlistProvider.playlists.map((p) {
+                  return ListTile(
+                    leading: const Icon(Icons.queue_music),
+                    title: Text(p['name']),
+                    onTap: () async {
+                      await playlistProvider.addSongToPlaylist(
+                          p['name'], videoId);
+                      if (context.mounted) Navigator.pop(context);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('A ti fi í sí ${p['name']}')),
+                        );
+                      }
+                    },
+                  );
+                }),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final player = context.watch<LocalPlayerProvider>();
@@ -60,6 +111,23 @@ class LocalPlayerScreen extends StatelessWidget {
         centerTitle: true,
         backgroundColor: Colors.transparent,
         elevation: 0,
+        actions: [
+          // ADDED: 3 dots menu
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert),
+            onSelected: (value) {
+              if (value == 'playlist') {
+                _showAddToPlaylistMenu(context, track.videoId, track.title);
+              }
+            },
+            itemBuilder: (context) => [
+              const PopupMenuItem(
+                value: 'playlist',
+                child: Text('Fi sí Àkójọpọ̀'),
+              ),
+            ],
+          ),
+        ],
       ),
       body: SafeArea(
         child: Column(

@@ -17,6 +17,8 @@ class MobileDownloadsScreen extends StatefulWidget {
 
 class _MobileDownloadsScreenState extends State<MobileDownloadsScreen> {
   String? _selectedPlaylist;
+  final _searchController = TextEditingController();
+  String _searchQuery = '';
 
   @override
   void initState() {
@@ -27,40 +29,36 @@ class _MobileDownloadsScreenState extends State<MobileDownloadsScreen> {
     });
   }
 
-  Future<void> _handleSync() async {
-    final provider = context.read<MobileDownloadsProvider>();
-    final hadNew = await provider.syncWithSeaweed();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-          content: Text(hadNew ? 'Tuntun ti gba sílẹ̀!' : 'Kò sí orin tuntun')),
-    );
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
-  Future<void> _handleCreatePlaylist() async {
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
+  Future<void> _handleDeletePlaylist(String name) async {
+    final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Ṣẹ̀dá Àkójọpọ̀'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(hintText: 'Orúkọ àkójọpọ̀'),
-        ),
+        title: const Text('Pa Àkójọpọ̀ rẹ́?'),
+        content: Text('Ṣé o fẹ́ pa àkójọpọ̀ "$name" rẹ́?'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Fagilé')),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Rárá'),
+          ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Ṣẹ̀dá'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Bẹ́ẹ̀ ni', style: TextStyle(color: Colors.red)),
           ),
         ],
       ),
     );
 
-    if (name != null && name.isNotEmpty && mounted) {
-      await context.read<PlaylistProvider>().createPlaylist(name, []);
+    if (confirm == true && mounted) {
+      await context.read<PlaylistProvider>().deletePlaylist(name);
+      if (_selectedPlaylist == name) {
+        setState(() => _selectedPlaylist = null);
+      }
     }
   }
 
@@ -114,234 +112,271 @@ class _MobileDownloadsScreenState extends State<MobileDownloadsScreen> {
     final playerProvider = context.watch<LocalPlayerProvider>();
     final playlistProvider = context.watch<PlaylistProvider>();
 
-    // If a playlist is selected, show its songs. Else, show all local songs.
     List<YtStreamTrack> displaySongs = _selectedPlaylist == null
         ? downloadsProvider.localSongs
         : playlistProvider.getSongsForPlaylist(
             _selectedPlaylist!, downloadsProvider.localSongs);
 
+    // Apply search filter
+    if (_searchQuery.isNotEmpty) {
+      final lowerQuery = _searchQuery.toLowerCase();
+      displaySongs = displaySongs.where((s) {
+        return s.title.toLowerCase().contains(lowerQuery) ||
+            s.artist.toLowerCase().contains(lowerQuery);
+      }).toList();
+    }
+
     final currentTrack = playerProvider.currentTrack;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Àwọn orin tí ó wà lórí ẹ̀rọ'),
-        actions: [
-          IconButton(
-            tooltip: 'Ṣẹ̀dá Àkójọpọ̀',
-            icon: const Icon(Icons.playlist_add),
-            onPressed: _handleCreatePlaylist,
-          ),
-          IconButton(
-            tooltip: 'Sync',
-            icon: downloadsProvider.isSyncing
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.sync),
-            onPressed: downloadsProvider.isSyncing ? null : _handleSync,
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Horizontal Playlist Bar
-          if (playlistProvider.playlists.isNotEmpty)
-            Container(
-              height: 60,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
-                  ActionChip(
-                    label: const Text('Gbogbo orin'),
-                    backgroundColor: _selectedPlaylist == null
-                        ? Theme.of(context).colorScheme.primaryContainer
-                        : null,
-                    onPressed: () => setState(() => _selectedPlaylist = null),
-                  ),
-                  const SizedBox(width: 8),
-                  ...playlistProvider.playlists.map((p) {
-                    final name = p['name'];
-                    final isSelected = _selectedPlaylist == name;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ActionChip(
-                        label: Text(name),
-                        backgroundColor: isSelected
-                            ? Theme.of(context).colorScheme.primaryContainer
-                            : null,
-                        onPressed: () =>
-                            setState(() => _selectedPlaylist = name),
-                      ),
-                    );
-                  }),
-                ],
+    return Column(
+      children: [
+        // Search Bar
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: TextField(
+            controller: _searchController,
+            decoration: InputDecoration(
+              hintText: 'Wá orin…',
+              prefixIcon: const Icon(Icons.search),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
               ),
+              isDense: true,
+              suffixIcon: _searchQuery.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() => _searchQuery = '');
+                      },
+                    )
+                  : null,
             ),
+            onChanged: (val) {
+              setState(() => _searchQuery = val);
+            },
+          ),
+        ),
 
-          Expanded(
-            child: displaySongs.isEmpty
-                ? Center(
-                    child: Text(
-                      _selectedPlaylist == null
-                          ? 'Kò sí orin tí ó wà lórí ẹ̀rọ'
-                          : 'Kò sí orin nínú àkójọpọ̀ yìí',
-                      style: TextStyle(color: Colors.grey[500]),
-                    ),
-                  )
-                : ListView.separated(
-                    padding:
-                        EdgeInsets.only(bottom: currentTrack != null ? 80 : 0),
-                    itemCount: displaySongs.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final track = displaySongs[index];
-                      final isActive = currentTrack?.videoId == track.videoId;
-
-                      return ListTile(
-                        leading: track.thumbnail != null
-                            ? ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: track.thumbnail!.startsWith('http')
-                                    ? Image.network(track.thumbnail!,
-                                        width: 48,
-                                        height: 48,
-                                        fit: BoxFit.cover)
-                                    : Image.file(File(track.thumbnail!),
-                                        width: 48,
-                                        height: 48,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => Container(
-                                            width: 48,
-                                            height: 48,
-                                            color: Colors.grey.shade800,
-                                            child: const Icon(Icons.music_note,
-                                                size: 24))),
-                              )
-                            : Container(
-                                width: 48,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                    color: Colors.grey.shade800,
-                                    borderRadius: BorderRadius.circular(6)),
-                                child: const Icon(Icons.music_note, size: 24),
-                              ),
-                        title: Text(
-                          track.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontWeight:
-                                isActive ? FontWeight.bold : FontWeight.normal,
-                            color: isActive
-                                ? Theme.of(context).colorScheme.primary
-                                : null,
-                          ),
+        // Horizontal Playlist Bar
+        if (playlistProvider.playlists.isNotEmpty)
+          Container(
+            height: 60,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                ActionChip(
+                  label: const Text('Gbogbo orin'),
+                  backgroundColor: _selectedPlaylist == null
+                      ? Theme.of(context).colorScheme.primaryContainer
+                      : null,
+                  onPressed: () => setState(() => _selectedPlaylist = null),
+                ),
+                const SizedBox(width: 8),
+                ...playlistProvider.playlists.map((p) {
+                  final name = p['name'];
+                  final isSelected = _selectedPlaylist == name;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ActionChip(
+                          label: Text(name),
+                          backgroundColor: isSelected
+                              ? Theme.of(context).colorScheme.primaryContainer
+                              : null,
+                          onPressed: () =>
+                              setState(() => _selectedPlaylist = name),
                         ),
-                        subtitle: Text(track.artist,
-                            maxLines: 1, overflow: TextOverflow.ellipsis),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (isActive && playerProvider.isPlaying)
-                              const Padding(
-                                padding: EdgeInsets.only(right: 8.0),
-                                child: Icon(Icons.volume_up,
-                                    size: 20, color: Colors.greenAccent),
-                              ),
-                            PopupMenuButton<String>(
-                              icon: const Icon(Icons.more_vert,
-                                  color: Colors.grey),
-                              onSelected: (value) async {
-                                if (value == 'delete') {
-                                  await context
-                                      .read<MobileDownloadsProvider>()
-                                      .deleteSingleDownload(track.videoId);
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(
-                                            content: Text('A ti pa orin rẹ́')));
-                                  }
-                                } else if (value == 'playlist') {
-                                  _showAddToPlaylistMenu(track);
-                                }
-                              },
-                              itemBuilder: (context) => [
-                                const PopupMenuItem(
-                                    value: 'playlist',
-                                    child: Text('Fi sí Àkójọpọ̀')),
-                                const PopupMenuItem(
-                                    value: 'delete',
-                                    child: Text('Pa orin rẹ́',
-                                        style: TextStyle(
-                                            color: Colors.redAccent))),
-                              ],
+                        // 3 dots for playlist actions
+                        PopupMenuButton<String>(
+                          padding: EdgeInsets.zero,
+                          icon: const Icon(Icons.more_vert, size: 20),
+                          onSelected: (value) {
+                            if (value == 'delete') {
+                              _handleDeletePlaylist(name);
+                            }
+                          },
+                          itemBuilder: (context) => [
+                            const PopupMenuItem(
+                              value: 'delete',
+                              child: Text('Pa Àkójọpọ̀ rẹ́',
+                                  style: TextStyle(color: Colors.redAccent)),
                             ),
                           ],
                         ),
-                        onTap: () {
-                          playerProvider.playQueue(displaySongs, index);
-                          Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) => const LocalPlayerScreen()));
-                        },
-                      );
-                    },
-                  ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
           ),
 
-          // Mini Player
-          if (currentTrack != null)
-            GestureDetector(
-              onTap: () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const LocalPlayerScreen())),
-              child: Container(
-                height: 64,
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: Row(
-                  children: [
-                    const SizedBox(width: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: currentTrack.thumbnail != null
-                          ? Image.file(File(currentTrack.thumbnail!),
-                              width: 48, height: 48, fit: BoxFit.cover)
-                          : const SizedBox(
+        // Song List
+        Expanded(
+          child: displaySongs.isEmpty
+              ? Center(
+                  child: Text(
+                    _searchQuery.isNotEmpty
+                        ? 'Kò sí orin tí ó bá ìwádìí yìí mu'
+                        : _selectedPlaylist == null
+                            ? 'Kò sí orin tí ó wà lórí ẹ̀rọ'
+                            : 'Kò sí orin nínú àkójọpọ̀ yìí',
+                    style: TextStyle(color: Colors.grey[500]),
+                  ),
+                )
+              : ListView.separated(
+                  padding:
+                      EdgeInsets.only(bottom: currentTrack != null ? 80 : 0),
+                  itemCount: displaySongs.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final track = displaySongs[index];
+                    final isActive = currentTrack?.videoId == track.videoId;
+
+                    return ListTile(
+                      leading: track.thumbnail != null
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: track.thumbnail!.startsWith('http')
+                                  ? Image.network(track.thumbnail!,
+                                      width: 48, height: 48, fit: BoxFit.cover)
+                                  : Image.file(File(track.thumbnail!),
+                                      width: 48,
+                                      height: 48,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Container(
+                                          width: 48,
+                                          height: 48,
+                                          color: Colors.grey.shade800,
+                                          child: const Icon(Icons.music_note,
+                                              size: 24))),
+                            )
+                          : Container(
                               width: 48,
                               height: 48,
-                              child: Icon(Icons.music_note)),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                              decoration: BoxDecoration(
+                                  color: Colors.grey.shade800,
+                                  borderRadius: BorderRadius.circular(6)),
+                              child: const Icon(Icons.music_note, size: 24),
+                            ),
+                      title: Text(
+                        track.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight:
+                              isActive ? FontWeight.bold : FontWeight.normal,
+                          color: isActive
+                              ? Theme.of(context).colorScheme.primary
+                              : null,
+                        ),
+                      ),
+                      subtitle: Text(track.artist,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(currentTrack.title,
-                              maxLines: 1, overflow: TextOverflow.ellipsis),
-                          Text(currentTrack.artist,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 12, color: Colors.grey)),
+                          if (isActive && playerProvider.isPlaying)
+                            const Padding(
+                              padding: EdgeInsets.only(right: 8.0),
+                              child: Icon(Icons.volume_up,
+                                  size: 20, color: Colors.greenAccent),
+                            ),
+                          PopupMenuButton<String>(
+                            icon:
+                                const Icon(Icons.more_vert, color: Colors.grey),
+                            onSelected: (value) async {
+                              if (value == 'delete') {
+                                await context
+                                    .read<MobileDownloadsProvider>()
+                                    .deleteSingleDownload(track.videoId);
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                          content: Text('A ti pa orin rẹ́')));
+                                }
+                              } else if (value == 'playlist') {
+                                _showAddToPlaylistMenu(track);
+                              }
+                            },
+                            itemBuilder: (context) => [
+                              const PopupMenuItem(
+                                  value: 'playlist',
+                                  child: Text('Fi sí Àkójọpọ̀')),
+                              const PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text('Pa orin rẹ́',
+                                      style:
+                                          TextStyle(color: Colors.redAccent))),
+                            ],
+                          ),
                         ],
                       ),
-                    ),
-                    IconButton(
-                      icon: Icon(playerProvider.isPlaying
-                          ? Icons.pause
-                          : Icons.play_arrow),
-                      onPressed: () => playerProvider.togglePlayPause(),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
+                      onTap: () {
+                        playerProvider.playQueue(displaySongs, index);
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const LocalPlayerScreen()));
+                      },
+                    );
+                  },
                 ),
+        ),
+
+        // Mini Player
+        if (currentTrack != null)
+          GestureDetector(
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const LocalPlayerScreen())),
+            child: Container(
+              height: 64,
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              child: Row(
+                children: [
+                  const SizedBox(width: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: currentTrack.thumbnail != null
+                        ? Image.file(File(currentTrack.thumbnail!),
+                            width: 48, height: 48, fit: BoxFit.cover)
+                        : const SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Icon(Icons.music_note)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(currentTrack.title,
+                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                        Text(currentTrack.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 12, color: Colors.grey)),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: Icon(playerProvider.isPlaying
+                        ? Icons.pause
+                        : Icons.play_arrow),
+                    onPressed: () => playerProvider.togglePlayPause(),
+                  ),
+                  const SizedBox(width: 8),
+                ],
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }

@@ -33,25 +33,13 @@ class PlaylistProvider extends ChangeNotifier {
   Future<void> createPlaylist(String name, List<String> videoIds) async {
     final dir = await _getPlaylistDir();
     final file = File('${dir.path}/$name.json');
-    await file.writeAsString(jsonEncode({"name": name, "videoIds": videoIds}));
 
-    // Sync to SeaweedFS backend
-    try {
-      final response = await http.post(
-        Uri.parse('${StreamServerConfig.baseUrl}/ytmusic/playlists'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({"name": name, "videoIds": videoIds}),
-      );
-      if (response.statusCode != 200) {
-        throw Exception(
-            'Server returned ${response.statusCode}: ${response.body}');
-      }
-    } catch (e) {
-      // Log this error so you can see it in the Flutter console!
-      debugPrint("Failed to sync playlist to server: $e");
-      rethrow; // Optional: throw so the UI can show a snackbar if you want
-    }
+    // Save locally with synced: false
+    final data = {"name": name, "videoIds": videoIds, "synced": false};
+    await file.writeAsString(jsonEncode(data));
 
+    // Try to sync immediately
+    await _syncSinglePlaylist(file, data);
     await loadPlaylists();
   }
 
@@ -64,19 +52,67 @@ class PlaylistProvider extends ChangeNotifier {
       if (!ids.contains(videoId)) {
         ids.add(videoId);
         data['videoIds'] = ids;
+        data['synced'] = false; // Mark dirty
         await file.writeAsString(jsonEncode(data));
 
-        // Sync to backend
-        try {
-          await http.post(
-            Uri.parse('${StreamServerConfig.baseUrl}/ytmusic/playlists'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({"name": playlistName, "videoIds": ids}),
-          );
-        } catch (_) {}
-
+        await _syncSinglePlaylist(file, data);
         await loadPlaylists();
       }
+    }
+  }
+
+  Future<void> deletePlaylist(String name) async {
+    final dir = await _getPlaylistDir();
+    final file = File('${dir.path}/$name.json');
+    if (await file.exists()) {
+      await file.delete();
+    }
+    // TODO: If you want to delete from backend too, you'd make a DELETE request here.
+    await loadPlaylists();
+  }
+
+  /// Pushes a single playlist to the server if it's dirty.
+  Future<void> _syncSinglePlaylist(File file, Map<String, dynamic> data) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('${StreamServerConfig.baseUrl}/ytmusic/playlists'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(
+                {"name": data['name'], "videoIds": data['videoIds']}),
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode == 200) {
+        data['synced'] = true;
+        await file.writeAsString(jsonEncode(data));
+      }
+    } catch (e) {
+      debugPrint("Failed to sync playlist ${data['name']}: $e");
+      // Fails silently; will try again on next sync
+    }
+  }
+
+  /// Pushes all unsynced (dirty) playlists to the server.
+  Future<void> syncDirtyPlaylists() async {
+    final dir = await _getPlaylistDir();
+    final files = dir.listSync();
+
+    bool hasChanges = false;
+    for (final f in files) {
+      if (f is File && f.path.endsWith('.json')) {
+        final content = await f.readAsString();
+        final data = jsonDecode(content);
+
+        if (data['synced'] == false) {
+          await _syncSinglePlaylist(f, data);
+          hasChanges = true;
+        }
+      }
+    }
+
+    if (hasChanges) {
+      await loadPlaylists();
     }
   }
 
