@@ -4,7 +4,10 @@ import '../models/yt_stream_track.dart';
 import '../services/ytmusic_stream_service.dart';
 
 class DownloadsProvider extends ChangeNotifier {
-  final YtmusicStreamService _service = YtmusicStreamService();
+  DownloadsProvider({YtmusicStreamService? service})
+      : _service = service ?? YtmusicStreamService();
+
+  final YtmusicStreamService _service;
 
   List<({YtStreamTrack track, String url})> _items = [];
   bool _isLoading = false;

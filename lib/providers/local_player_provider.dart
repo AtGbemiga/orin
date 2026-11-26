@@ -1,12 +1,28 @@
 import 'dart:math';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
+
 import '../models/yt_stream_track.dart';
 
 enum RepeatMode { off, all, one }
 
 class LocalPlayerProvider extends ChangeNotifier {
-  final AudioPlayer _player = AudioPlayer();
+  /// Constructs a provider backed by a real [AudioPlayer].
+  ///
+  /// [player] and [random] are injectable for tests. In production, omit them
+  /// and the provider will construct its own.
+  LocalPlayerProvider({
+    AudioPlayer? player,
+    Random? random,
+  })  : _player = player ?? AudioPlayer(),
+        _random = random ?? Random() {
+    _initListeners();
+  }
+
+  final AudioPlayer _player;
+  final Random _random;
 
   List<YtStreamTrack> _baseQueue = [];
   List<YtStreamTrack> _activeQueue = [];
@@ -15,7 +31,7 @@ class LocalPlayerProvider extends ChangeNotifier {
   bool _isShuffleEnabled = false;
   RepeatMode _repeatMode = RepeatMode.off;
 
-  LocalPlayerProvider() {
+  void _initListeners() {
     _player.playerStateStream.listen((state) {
       if (state.processingState == ProcessingState.completed) {
         _handleTrackCompletion();
@@ -27,6 +43,8 @@ class LocalPlayerProvider extends ChangeNotifier {
     _player.durationStream.listen((_) => notifyListeners());
   }
 
+  // ---- Public getters -----------------------------------------------------
+
   bool get isShuffleEnabled => _isShuffleEnabled;
   RepeatMode get repeatMode => _repeatMode;
   bool get isPlaying => _player.playing;
@@ -37,6 +55,22 @@ class LocalPlayerProvider extends ChangeNotifier {
     if (_currentIndex < 0 || _currentIndex >= _activeQueue.length) return null;
     return _activeQueue[_currentIndex];
   }
+
+  // ---- Test-only accessors ------------------------------------------------
+  //
+  // These are part of the public API for tests only. They return unmodifiable
+  // views so a test cannot accidentally mutate provider state.
+
+  @visibleForTesting
+  List<YtStreamTrack> get activeQueue => List.unmodifiable(_activeQueue);
+
+  @visibleForTesting
+  List<YtStreamTrack> get baseQueue => List.unmodifiable(_baseQueue);
+
+  @visibleForTesting
+  int get currentIndex => _currentIndex;
+
+  // ---- Playback control ---------------------------------------------------
 
   void _handleTrackCompletion() {
     if (_repeatMode == RepeatMode.one) {
@@ -54,7 +88,7 @@ class LocalPlayerProvider extends ChangeNotifier {
     final tappedSong = tracks[startIndex];
 
     if (_isShuffleEnabled) {
-      _activeQueue.shuffle(Random());
+      _activeQueue.shuffle(_random);
       _activeQueue.remove(tappedSong);
       _activeQueue.insert(0, tappedSong);
       _currentIndex = 0;
@@ -96,7 +130,7 @@ class LocalPlayerProvider extends ChangeNotifier {
     } else {
       if (_repeatMode == RepeatMode.all) {
         if (_isShuffleEnabled) {
-          _activeQueue.shuffle(Random());
+          _activeQueue.shuffle(_random);
         }
         _currentIndex = 0;
         await _loadAndPlayCurrent();
@@ -131,7 +165,7 @@ class LocalPlayerProvider extends ChangeNotifier {
 
     if (_isShuffleEnabled) {
       _activeQueue = List.from(_baseQueue);
-      _activeQueue.shuffle(Random());
+      _activeQueue.shuffle(_random);
       if (current != null) {
         _currentIndex = _activeQueue.indexOf(current);
       }
@@ -143,7 +177,8 @@ class LocalPlayerProvider extends ChangeNotifier {
     }
 
     notifyListeners();
-    // Notice NO _loadAndPlayCurrent() call here.
+    // Deliberately no _loadAndPlayCurrent() call: toggling shuffle must not
+    // restart or change the currently playing audio.
   }
 
   void cycleRepeatMode() {
